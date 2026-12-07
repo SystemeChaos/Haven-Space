@@ -11,6 +11,7 @@ import { UnknownProfile, UNKNOWN_PROFILES_KEY, buildAlterFromProfile } from './u
 import { reconcileRoleOrder, placeAlter, getRoleFamily, FAMILY_ORDER, FAMILY_LABEL, BAND_META, FunctionFamily } from './orgChart';
 import { createVault, unlockWithPin, unlockWithSecurityAnswer, changePin, changeSecurityAnswer, VaultMetadata } from './cryptoEngine';
 import PlanningPage, { loadPlanning, savePlanning, loadEisenhower, saveEisenhower, PlanningEntry, EisenhowerTask, REMINDED_STORAGE_KEY } from './PlanningPage';
+import CommunicationCards from './CommunicationCards';
 import { buildJournalFolders, isAlterLocked, alterFolderKey, folderAlterId } from './journalFolders';
 import { isNativeApp, buildReminders, reminderSignature, syncNativeReminders, cancelAllNativeReminders, getExactAlarmStatus, openExactAlarmSettings, notifyRemindersDirty, REMINDERS_DIRTY_EVENT, ReminderTarget, ExactAlarmStatus } from './nativeReminders';
 import SpectrumTool, { SpectrumCriterion } from './components/SpectrumTool';
@@ -1690,7 +1691,7 @@ export default function App() {
   const [importPreview, setImportPreview] = useState<any | null>(null);
 
   // --- DID LocalStorage Tabs & State ---
-  const [currentTab, setCurrentTab] = useState<'home' | 'creator' | 'system' | 'chat' | 'switch' | 'mapping' | 'orgchart' | 'innerworld' | 'whoami' | 'journal' | 'messaging' | 'grounding' | 'relax' | 'health' | 'wallet' | 'pluralkit' | 'planning'>('home');
+  const [currentTab, setCurrentTab] = useState<'home' | 'creator' | 'system' | 'chat' | 'switch' | 'mapping' | 'orgchart' | 'innerworld' | 'whoami' | 'journal' | 'messaging' | 'grounding' | 'relax' | 'health' | 'communication' | 'wallet' | 'pluralkit' | 'planning'>('home');
   const [innerworldTargetAlterId, setInnerworldTargetAlterId] = useState<string | null>(null);
   // Mémorise l'onglet d'origine quand on charge une fiche dans le créateur,
   // pour que le bouton "retour" ramène là où on était plutôt qu'au dashboard.
@@ -12670,6 +12671,7 @@ if (!isHavenBackup(parsed)) {
             { value: 'journal',   label: t.menuJournal,    icon: Book,               desc: tr(lang, 'Journal de bord du système', 'System journal') },
             { value: 'planning',  label: t.menuPlanning,  icon: CalendarDays, desc: tr(lang, 'Planning façon Bullet Journal', 'Bullet Journal style planning') },
             { value: 'health',    label: tr(lang, 'Santé', 'Health'), icon: HeartPulse, desc: tr(lang, 'Traitements, antécédents, intervenants, urgence', 'Treatments, history, providers, emergency') },
+            { value: 'communication', label: tr(lang, 'Communication', 'Communication'), icon: MessageSquare, desc: tr(lang, 'Cartes à montrer ou envoyer pour communiquer rapidement', 'Cards to show or send for quick communication') },
             { value: 'wallet',    label: tr(lang, 'Portefeuille', 'Wallet'), icon: Wallet, desc: tr(lang, 'Dépenses par alter et budget commun', 'Per-alter expenses and shared budget') },
             { value: 'relax',     label: tr(lang, 'Détente', 'Relax'), icon: Wind, desc: tr(lang, 'Outils anti-dissociation', 'Anti-dissociation tools') },
             { value: 'pluralkit', label: t.menuPluralKit,  icon: Link2,              desc: tr(lang, 'Synchronisation PluralKit', 'PluralKit synchronization') },
@@ -16341,6 +16343,10 @@ if (!isHavenBackup(parsed)) {
             </div>
           );
         })()}
+
+        {currentTab === 'communication' && (
+          <CommunicationCards lang={lang} dek={dek} vaultActive={!!vaultMeta} />
+        )}
 
         {currentTab === 'health' && (() => {
           const sortedHistory = [...healthHistory].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
