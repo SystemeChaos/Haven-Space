@@ -12,6 +12,7 @@ import { reconcileRoleOrder, placeAlter, getRoleFamily, FAMILY_ORDER, FAMILY_LAB
 import { createVault, unlockWithPin, unlockWithSecurityAnswer, changePin, changeSecurityAnswer, VaultMetadata } from './cryptoEngine';
 import PlanningPage, { loadPlanning, savePlanning, loadEisenhower, saveEisenhower, PlanningEntry, EisenhowerTask, REMINDED_STORAGE_KEY } from './PlanningPage';
 import CommunicationCards from './CommunicationCards';
+import { loadCommCards } from './CommunicationCards';
 import { collectStored, applyStored, mergeList } from './backupExtras';
 import { buildJournalFolders, isAlterLocked, alterFolderKey, folderAlterId } from './journalFolders';
 import { isNativeApp, buildReminders, reminderSignature, syncNativeReminders, cancelAllNativeReminders, getExactAlarmStatus, openExactAlarmSettings, notifyRemindersDirty, REMINDERS_DIRTY_EVENT, ReminderTarget, ExactAlarmStatus } from './nativeReminders';
@@ -2174,6 +2175,13 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     listVaultKeys('haven_innerworld_place_').then(keys => { if (!cancelled) setInnerworldPageCount(keys.length); });
+    return () => { cancelled = true; };
+  }, [dek, currentTab]);
+
+  const [commCardCount, setCommCardCount] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    loadCommCards(dek).then(c => { if (!cancelled) setCommCardCount(c.custom.length + Object.keys(c.overrides).length); });
     return () => { cancelled = true; };
   }, [dek, currentTab]);
 
@@ -18761,7 +18769,7 @@ if (!isHavenBackup(parsed)) {
                       </h4>
                     </div>
                     <p className="text-xs text-app-muted leading-relaxed">
-                      {tr(lang, 'Téléchargez une sauvegarde en local de toutes vos fiches d\'alters, systèmes parallèles, historique de front, chat interne, messagerie, journal de bord, planning, santé, portefeuille et Innerworld.', 'Download a total offline backup containing your alter cards, parallel systems, front history, inner chat, messaging, journal, planning, health, wallet, and Innerworld data.')}
+                      {tr(lang, 'Téléchargez une sauvegarde en local de toutes vos fiches d\'alters, systèmes parallèles, historique de front, chat interne, messagerie, journal de bord, planning, santé, portefeuille, Innerworld, cartes et le reste de tes données.', 'Download a total offline backup containing your alter cards, parallel systems, front history, inner chat, messaging, journal, planning, health, wallet, Innerworld, cards and the rest of your data.')}
                     </p>
                     
                     {/* Quick Stats of local database */}
@@ -18780,6 +18788,15 @@ if (!isHavenBackup(parsed)) {
                       <div><strong className="text-app-text">{walletEntries.length}</strong> {tr(lang, 'entrées de portefeuille', 'wallet entries')}</div>
                       <div><strong className="text-app-text">{innerworldPageCount}</strong> {tr(lang, 'pages Innerworld', 'Innerworld pages')}</div>
                       <div><strong className="text-app-text">{Object.values(spectrumBySystem).reduce((sum, criteria) => sum + criteria.length, 0)}</strong> {tr(lang, 'critères Spectrum Tool', 'Spectrum Tool criteria')}</div>
+                      <div><strong className="text-app-text">{commCardCount}</strong> {tr(lang, 'cartes perso ou modifiées', 'custom or edited cards')}</div>
+                      <div><strong className="text-app-text">{chatSalons.length}</strong> {tr(lang, 'salons de chat', 'chat rooms')}</div>
+                      <div><strong className="text-app-text">{landingNotes.length}</strong> {tr(lang, 'notes d\'accueil', 'landing notes')}</div>
+                      <div><strong className="text-app-text">{memories.length}</strong> {tr(lang, 'souvenirs', 'memories')}</div>
+                      <div><strong className="text-app-text">{trustedContacts.length}</strong> {tr(lang, 'contacts de confiance', 'trusted contacts')}</div>
+                      <div><strong className="text-app-text">{wheelHistory.length}</strong> {tr(lang, 'entrées de la roue des émotions', 'emotion wheel entries')}</div>
+                      <div><strong className="text-app-text">{wheelOptions.length + microOptions.length}</strong> {tr(lang, 'options d\'aide au choix', 'choice helper options')}</div>
+                      <div><strong className="text-app-text">{kalimbaSequences.length}</strong> {tr(lang, 'séquences de kalimba', 'kalimba sequences')}</div>
+                      <div>{tr(lang, '+ tes préférences d\'affichage et de rappels', '+ your display and reminder preferences')}</div>
                     </div>
                   </div>
 
