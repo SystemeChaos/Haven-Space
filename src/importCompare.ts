@@ -45,6 +45,15 @@ export const BACKUP_SECTIONS: SectionDef[] = [
   { label: { fr: 'Spectrum Tool', en: 'Spectrum Tool' }, fields: [['spectrumBySystem', 'object']] },
   { label: { fr: 'Éco-Système', en: 'Eco-System' }, fields: [['ecoSystem', 'object']] },
   { label: { fr: 'Innerworld', en: 'Innerworld' }, fields: [['innerworldData', 'object']] },
+  { label: { fr: 'Cartes', en: 'Cards' }, fields: [['commCards', 'object']] },
+  { label: { fr: 'Salons', en: 'Chat rooms' }, fields: [['chatSalons', 'array']] },
+  { label: { fr: 'Notes d\'accueil', en: 'Landing notes' }, fields: [['landingNotes', 'array']] },
+  { label: { fr: 'Souvenirs', en: 'Memories' }, fields: [['memories', 'array']] },
+  { label: { fr: 'Contacts de confiance', en: 'Trusted contacts' }, fields: [['trustedContacts', 'array']] },
+  { label: { fr: 'Roue des émotions', en: 'Emotion wheel' }, fields: [['wheelHistory', 'array']] },
+  { label: { fr: 'Aide au choix', en: 'Choice helper' }, fields: [['wheelOptions', 'array'], ['microOptions', 'array']] },
+  { label: { fr: 'Kalimba', en: 'Kalimba' }, fields: [['kalimbaSequences', 'array']] },
+  { label: { fr: 'Préférences', en: 'Preferences' }, fields: [['preferences', 'object']] },
 ];
 
 /** Sections dont AUCUN champ n'est dans le fichier : elles seront conservées telles quelles à l'import « Écraser ». */

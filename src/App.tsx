@@ -12,6 +12,7 @@ import { reconcileRoleOrder, placeAlter, getRoleFamily, FAMILY_ORDER, FAMILY_LAB
 import { createVault, unlockWithPin, unlockWithSecurityAnswer, changePin, changeSecurityAnswer, VaultMetadata } from './cryptoEngine';
 import PlanningPage, { loadPlanning, savePlanning, loadEisenhower, saveEisenhower, PlanningEntry, EisenhowerTask, REMINDED_STORAGE_KEY } from './PlanningPage';
 import CommunicationCards from './CommunicationCards';
+import { collectStored, applyStored, mergeList } from './backupExtras';
 import { buildJournalFolders, isAlterLocked, alterFolderKey, folderAlterId } from './journalFolders';
 import { isNativeApp, buildReminders, reminderSignature, syncNativeReminders, cancelAllNativeReminders, getExactAlarmStatus, openExactAlarmSettings, notifyRemindersDirty, REMINDERS_DIRTY_EVENT, ReminderTarget, ExactAlarmStatus } from './nativeReminders';
 import SpectrumTool, { SpectrumCriterion } from './components/SpectrumTool';
@@ -2687,9 +2688,24 @@ export default function App() {
       .catch(e => console.warn('[Haven Space] Chiffrement du point de restauration impossible :', e));
   }, [dek, vaultMeta, restorePointMeta]);
 
+  // Listes gérées par l'état React : [champ JSON, valeur, setter]. Toute nouvelle liste se déclare ici.
+  const extraLists = (): [string, any[], (v: any) => void][] => [
+    ['chatSalons', chatSalons, setChatSalons],
+    ['landingNotes', landingNotes, setLandingNotes],
+    ['memories', memories, setMemories],
+    ['trustedContacts', trustedContacts, setTrustedContacts],
+    ['wheelHistory', wheelHistory, setWheelHistory],
+    ['wheelOptions', wheelOptions, setWheelOptions],
+    ['microOptions', microOptions, setMicroOptions],
+    ['kalimbaSequences', kalimbaSequences, setKalimbaSequences],
+  ];
+
   // Construit l'objet de sauvegarde (même format que le fichier d'export JSON) : partagé par l'export et le point de restauration.
   const buildBackupData = async () => ({
         version: 1,
+        ...Object.fromEntries(extraLists().map(([k, v]) => [k, v])),
+        ...(await collectStored(['main', ...parallelSystems.map((p: any) => p.id)], dek)),
+        preferences: { theme, font, fontScale, customThemeColors, hydroReminderOn, hydroIntervalMinutes, ecoSoundChoice },
         exportedAt: Date.now(),
         mainSystemName: mainSystemName || (tr(lang, 'Système Principal', 'Primary System')),
         savedAlters,
@@ -2825,7 +2841,8 @@ if (!isHavenBackup(parsed)) {
           : 0;
 
         if (altersCount === 0 && subsystemsCount === 0 && chatsCount === 0 && switchesCount === 0 && journalsCount === 0
-          && parallelSystemsCount === 0 && directMessagesCount === 0 && healthCount === 0 && walletCount === 0 && ecoCount === 0 && innerworldCount === 0 && spectrumCount === 0) {
+          && parallelSystemsCount === 0 && directMessagesCount === 0 && healthCount === 0 && walletCount === 0 && ecoCount === 0 && innerworldCount === 0 && spectrumCount === 0
+          && !parsed.commCards && !extraLists().some(([k]) => parsed[k]?.length)) {
           throw new Error(tr(lang, "Le fichier ne contient aucune donnée compatible ou aucune donnée de système.", "The file contains no compatible system data.")
           );
         }
@@ -2897,6 +2914,22 @@ if (!isHavenBackup(parsed)) {
       if (data.mainSystemName) {
         setMainSystemName(data.mainSystemName);
       }
+      extraLists().forEach(([k, , set]) => { if (Array.isArray(data[k])) set(data[k]); });
+      await applyStored(data, 'replace', dek, !!vaultMeta);
+      const prefs = data.preferences;
+      if (prefs && typeof prefs === 'object') {
+        if (prefs.theme !== undefined) setTheme(prefs.theme);
+        if (prefs.font !== undefined) setFont(prefs.font);
+        if (prefs.fontScale !== undefined) setFontScale(prefs.fontScale);
+        if (prefs.customThemeColors !== undefined) setCustomThemeColors(prefs.customThemeColors);
+        if (prefs.hydroReminderOn !== undefined) setHydroReminderOn(prefs.hydroReminderOn);
+        if (prefs.hydroIntervalMinutes !== undefined) setHydroIntervalMinutes(prefs.hydroIntervalMinutes);
+        if (prefs.ecoSoundChoice !== undefined) setEcoSoundChoice(prefs.ecoSoundChoice);
+        // thème et polices ne sont pas réécrits par un effet : on les enregistre ici
+        if (prefs.theme !== undefined) localStorage.setItem('hs-theme', String(prefs.theme));
+        if (prefs.font) localStorage.setItem('hs-font', prefs.font);
+        if (prefs.fontScale) localStorage.setItem('hs-font-scale', prefs.fontScale);
+      }
       
       // Système (alters) : pas d'écriture directe ici, l'effet de sauvegarde du coffre s'en charge
       // Règle de l'écrasement : une section présente dans le fichier REMPLACE la tienne (même vide) ; une section
@@ -2936,14 +2969,14 @@ if (!isHavenBackup(parsed)) {
       if (Array.isArray(data.healthAids)) setHealthAids(data.healthAids);
       if (Array.isArray(data.unknownProfiles)) setUnknownProfiles(data.unknownProfiles);
 
-      if (Array.isArray(data.planningEntries)) {
+      if (!data.planningBySystem && Array.isArray(data.planningEntries)) {
         await savePlanning(data.planningEntries, planningSystemId, dek, !!vaultMeta);
       }
-      if (Array.isArray(data.eisenhowerTasks)) {
+      if (!data.eisenhowerBySystem && Array.isArray(data.eisenhowerTasks)) {
         await saveEisenhower(data.eisenhowerTasks, planningSystemId, dek, !!vaultMeta);
       }
 
-      if (data.mappingData && typeof data.mappingData === 'object') {
+      if (!data.mappingBySystem && data.mappingData && typeof data.mappingData === 'object') {
         await saveMapping(data.mappingData, 'main', dek, !!vaultMeta);
       }
 
@@ -3109,6 +3142,9 @@ if (!isHavenBackup(parsed)) {
     const { data } = importPreview;
 
     try {
+      extraLists().forEach(([k, v, set]) => { if (Array.isArray(data[k])) set(mergeList(v, data[k])); });
+      await applyStored(data, 'merge', dek, !!vaultMeta);
+
       // 1. System Name: only replace if empty/unset
       if (data.mainSystemName && (!mainSystemName || mainSystemName === 'Système Principal' || mainSystemName === 'Primary System')) {
         setMainSystemName(data.mainSystemName);
@@ -3319,7 +3355,7 @@ if (!isHavenBackup(parsed)) {
       setUnknownProfiles(mergeById(unknownProfiles, data.unknownProfiles));
 
       // 10. Planning : fusion des entrées uniques par id
-      const incomingPlanningEntries = Array.isArray(data.planningEntries) ? data.planningEntries : [];
+      const incomingPlanningEntries = Array.isArray(data.planningEntries) && !data.planningBySystem ? data.planningEntries : [];
       if (incomingPlanningEntries.length > 0) {
         const currentPlanningEntries = await loadPlanning(activeSystemId, dek);
         const mergedPlanningEntries = [...currentPlanningEntries];
@@ -3330,7 +3366,7 @@ if (!isHavenBackup(parsed)) {
       }
 
       // 11. Matrice d'Eisenhower : fusion des tâches uniques par id
-      const incomingEisenhowerTasks = Array.isArray(data.eisenhowerTasks) ? data.eisenhowerTasks : [];
+      const incomingEisenhowerTasks = Array.isArray(data.eisenhowerTasks) && !data.eisenhowerBySystem ? data.eisenhowerTasks : [];
       if (incomingEisenhowerTasks.length > 0) {
         const currentEisenhowerTasks = await loadEisenhower(activeSystemId, dek);
         const mergedEisenhowerTasks = [...currentEisenhowerTasks];
@@ -3340,7 +3376,7 @@ if (!isHavenBackup(parsed)) {
         await saveEisenhower(mergedEisenhowerTasks, activeSystemId, dek, !!vaultMeta);
       }
 
-      if (data.mappingData && typeof data.mappingData === 'object') {
+      if (!data.mappingBySystem && data.mappingData && typeof data.mappingData === 'object') {
         const current = await loadMapping('main', dek);
         const incoming = data.mappingData;
         // Merge nodes (positions) — priorité à l'import
