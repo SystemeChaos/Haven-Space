@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { readMaybeEncrypted, writeMaybeEncrypted } from './vaultStorage';
 import { tr, trf, localeOf, type Lang } from './i18n';
-import type { SavedAlter, SwitchLog } from './types';
+import type { SavedAlter } from './types';
 import { isAlterLocked } from './journalFolders';
 
 // ─── Types et données ───────────────────────────────────────────────────────────────────────────
@@ -324,10 +324,9 @@ interface Props {
   vaultActive?: boolean;
   savedAlters?: SavedAlter[];
   unlockedAlterIds?: string[];
-  switchLogs?: SwitchLog[];
 }
 
-export default function CommunicationCards({ lang, dek = null, vaultActive = false, savedAlters = [], unlockedAlterIds = [], switchLogs = [] }: Props) {
+export default function CommunicationCards({ lang, dek = null, vaultActive = false, savedAlters = [], unlockedAlterIds = [] }: Props) {
   const [data, setData] = useState<CommCardsData>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const skipNextSave = useRef(true);
@@ -345,12 +344,11 @@ export default function CommunicationCards({ lang, dek = null, vaultActive = fal
   useEffect(() => {
     try {
       const w = JSON.parse(localStorage.getItem(WHO_KEY) || '{}');
-      if (typeof w.sel === 'string') setSel(w.sel);
       if (Array.isArray(w.recent)) setRecent(w.recent.filter((x: unknown) => typeof x === 'string'));
     } catch { /* préférence d'affichage : on repart de zéro */ }
   }, []);
   useEffect(() => {
-    try { localStorage.setItem(WHO_KEY, JSON.stringify({ sel, recent })); } catch { /* ignoré */ }
+    try { localStorage.setItem(WHO_KEY, JSON.stringify({ recent })); } catch { /* ignoré */ }
   }, [sel, recent]);
 
   // Les alters verrouillés (filtre de confidentialité) n'apparaissent ni en pastille ni en suggestion.
@@ -364,14 +362,10 @@ export default function CommunicationCards({ lang, dek = null, vaultActive = fal
     return a && !isAlterLocked(a, unlockedAlterIds) ? (a.alterName || '?') : null;
   };
   const activeSel = sel && pickable.some(a => a.id === sel) ? sel : null;
-  const frontIds = useMemo(() => {
-    const live = switchLogs.filter(l => !l.endTimestamp).sort((a, b) => b.timestamp - a.timestamp)[0];
-    return live ? live.alterIds : [];
-  }, [switchLogs]);
   const pillIds = useMemo(() => {
-    const ids = Array.from(new Set([...frontIds, ...recent])).filter(id => pickable.some(a => a.id === id)).slice(0, MAX_PILLS);
+    const ids = recent.filter(id => pickable.some(a => a.id === id)).slice(0, MAX_PILLS);
     return activeSel && !ids.includes(activeSel) ? [...ids, activeSel] : ids;
-  }, [frontIds, recent, pickable, activeSel]);
+  }, [recent, pickable, activeSel]);
   const chooseAlter = (id: string | null) => {
     setSel(id);
     if (id) setRecent(r => [id, ...r.filter(x => x !== id)].slice(0, 8));
@@ -526,7 +520,6 @@ export default function CommunicationCards({ lang, dek = null, vaultActive = fal
             </button>
             {pillIds.map(id => (
               <button key={id} type="button" aria-pressed={activeSel === id} onClick={() => chooseAlter(id)} className={tabBtn(activeSel === id)}>
-                {frontIds.includes(id) && <span className="w-2 h-2 rounded-full bg-green-500" role="img" aria-label={tr(lang, 'au front', 'fronting')} />}
                 {nameOf(id)}
               </button>
             ))}

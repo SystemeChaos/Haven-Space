@@ -16389,7 +16389,7 @@ if (!isHavenBackup(parsed)) {
         })()}
 
         {currentTab === 'communication' && (
-          <CommunicationCards lang={lang} dek={dek} vaultActive={!!vaultMeta} savedAlters={savedAlters} unlockedAlterIds={unlockedAlterIds} switchLogs={switchLogs} />
+          <CommunicationCards lang={lang} dek={dek} vaultActive={!!vaultMeta} savedAlters={savedAlters} unlockedAlterIds={unlockedAlterIds} />
         )}
 
         {currentTab === 'health' && (() => {
