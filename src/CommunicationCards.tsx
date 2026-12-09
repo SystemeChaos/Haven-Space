@@ -371,6 +371,11 @@ export default function CommunicationCards({ lang, dek = null, vaultActive = fal
     if (id) setRecent(r => [id, ...r.filter(x => x !== id)].slice(0, 8));
     setWhoSearch('');
   };
+  // Retire seulement le raccourci : les cartes de l'alter restent rangées sous son nom.
+  const removePill = (id: string) => {
+    setRecent(r => r.filter(x => x !== id));
+    if (sel === id) setSel(null);
+  };
   const suggest = (q: string, exclude: string[] = []) => {
     const n = q.trim().toLowerCase();
     if (!n) return [];
@@ -519,9 +524,14 @@ export default function CommunicationCards({ lang, dek = null, vaultActive = fal
               {tr(lang, 'Tous', 'Everyone')}
             </button>
             {pillIds.map(id => (
-              <button key={id} type="button" aria-pressed={activeSel === id} onClick={() => chooseAlter(id)} className={tabBtn(activeSel === id)}>
-                {nameOf(id)}
-              </button>
+              <div key={id} className={`flex items-center rounded-xl border overflow-hidden ${activeSel === id ? 'bg-app-accent text-white border-transparent' : 'bg-app-card text-app-text border-app-border'}`}>
+                <button type="button" aria-pressed={activeSel === id} onClick={() => chooseAlter(id)} className="px-3.5 py-2.5 min-h-[44px] text-xs font-black tracking-wide">
+                  {nameOf(id)}
+                </button>
+                <button type="button" onClick={() => removePill(id)} aria-label={`${tr(lang, 'Retirer de la liste', 'Remove from list')} : ${nameOf(id) ?? ''}`} className="w-9 min-h-[44px] flex items-center justify-center opacity-70 hover:opacity-100">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             ))}
           </div>
           <div className="relative">
