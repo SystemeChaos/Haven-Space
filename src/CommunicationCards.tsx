@@ -194,7 +194,6 @@ interface ResolvedCard {
   builtin: boolean;
   edited: boolean;
   alterIds: string[];
-  section?: 'own' | 'common';
 }
 
 // ─── Mode « montrer » ──────────────────────────────────────────────────────────────────────────────
@@ -435,10 +434,8 @@ export default function CommunicationCards({ lang, dek = null, vaultActive = fal
       ? data.pinned.map(id => all.find(c => c.id === id)).filter((c): c is ResolvedCard => !!c)
       : all.filter(c => c.category === tab);
     if (!activeSel) return base;
-    // Alter choisi : ses cartes d'abord, puis les cartes communes. Les cartes des autres alters sont masquées.
-    const own = base.filter(c => c.alterIds.includes(activeSel)).map(c => ({ ...c, section: 'own' as const }));
-    const common = base.filter(c => c.alterIds.length === 0).map(c => ({ ...c, section: 'common' as const }));
-    return [...own, ...common];
+    // Alter choisi : uniquement ses cartes (un coin à lui). Les communes se trouvent sous « Tous ».
+    return base.filter(c => c.alterIds.includes(activeSel));
   }, [all, tab, data.pinned, activeSel]);
 
   const isPinned = (id: string) => data.pinned.includes(id);
@@ -660,27 +657,20 @@ export default function CommunicationCards({ lang, dek = null, vaultActive = fal
       {/* Liste */}
       {visible.length === 0 ? (
         <div className="text-center p-10 bg-app-card/35 rounded-2xl border border-app-border/25 text-sm text-app-muted">
-          {tab === 'fav'
+          {activeSel
+            ? trf(lang, 'Rien pour {0} ici pour l’instant. Crée sa première carte avec le bouton ci-dessus : elle sera rangée dans son coin.', 'Nothing for {0} here yet. Create their first card with the button above — it will be kept in their own space.', [nameOf(activeSel) ?? ''])
+            : tab === 'fav'
             ? (tr(lang, 'Aucun favori pour l’instant. Touche l’étoile d’une carte pour l’épingler ici.', 'No favorites yet. Tap the star on a card to pin it here.'))
             : (tr(lang, 'Aucune carte dans cette catégorie. Crée la tienne ci-dessus.', 'No cards in this category. Create your own above.'))}
         </div>
       ) : (
         <ul className="space-y-3">
-          {activeSel && !visible.some(c => c.section === 'own') && (
-            <li className="text-sm text-app-muted">{trf(lang, '{0} n’a pas encore de carte ici. Les cartes communes restent disponibles.', '{0} has no cards here yet. Shared cards are still available.', [nameOf(activeSel) ?? ''])}</li>
-          )}
           {visible.map((c, i) => {
             const meta = catMeta(c.category);
             const confirming = confirmId === c.id;
-            const header = c.section && c.section !== visible[i - 1]?.section
-              ? (c.section === 'own'
-                  ? trf(lang, 'Cartes de {0}', 'Cards for {0}', [nameOf(activeSel as string) ?? ''])
-                  : tr(lang, 'Cartes communes', 'Shared cards'))
-              : null;
             const tags = c.alterIds.filter(id => id !== activeSel).map(nameOf).filter((n): n is string => !!n);
             return (
               <React.Fragment key={c.id}>
-              {header && <li className="pt-2 text-xs font-black uppercase tracking-wider text-app-muted">{header}</li>}
               <li className="flex items-stretch bg-app-card border border-app-border/40 rounded-2xl overflow-hidden" style={{ borderLeft: `5px solid ${meta.color}` }}>
                 <button
                   type="button"
