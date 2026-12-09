@@ -22,10 +22,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, Check, ChevronLeft, ChevronRight, Copy, Ear, HeartPulse, Maximize2, MessageCircle,
-  Pencil, Plus, RotateCcw, Share2, Square, Star, Trash2, Users, Volume2, X,
+  Pencil, Plus, RotateCcw, Search, Share2, Square, Star, Trash2, Users, Volume2, X,
 } from 'lucide-react';
 import { readMaybeEncrypted, writeMaybeEncrypted } from './vaultStorage';
 import { tr, trf, localeOf, type Lang } from './i18n';
+import type { SavedAlter, SwitchLog } from './types';
+import { isAlterLocked } from './journalFolders';
 
 // ─── Types et données ───────────────────────────────────────────────────────────────────────────
 
@@ -38,6 +40,8 @@ export interface CustomCommCard {
   id: string;
   category: CardCategory;
   text: string;
+  /** Alters concernés ; absent ou vide = carte commune. */
+  alterIds?: string[];
 }
 
 export interface CommCardsData {
@@ -122,7 +126,8 @@ export function sanitizeCommCards(raw: unknown): CommCardsData {
     const { id, text, category } = c as Record<string, unknown>;
     if (typeof id !== 'string' || !id || seen.has(id) || typeof text !== 'string' || !text.trim()) continue;
     seen.add(id);
-    custom.push({ id, text: text.slice(0, MAX_TEXT), category: CAT_IDS.includes(category as string) ? (category as CardCategory) : 'comm' });
+    const alterIds = strList((c as Record<string, unknown>).alterIds);
+    custom.push({ id, text: text.slice(0, MAX_TEXT), category: CAT_IDS.includes(category as string) ? (category as CardCategory) : 'comm', ...(alterIds.length ? { alterIds } : {}) });
   }
   const overrides: Record<string, string> = {};
   if (o.overrides && typeof o.overrides === 'object') {
@@ -188,6 +193,8 @@ interface ResolvedCard {
   text: string;
   builtin: boolean;
   edited: boolean;
+  alterIds: string[];
+  section?: 'own' | 'common';
 }
 
 // ─── Mode « montrer » ──────────────────────────────────────────────────────────────────────────────
@@ -305,15 +312,22 @@ interface FormState {
   builtin: boolean;
   text: string;
   category: CardCategory;
+  alterIds: string[];
 }
+
+const WHO_KEY = 'hs-comm-who';
+const MAX_PILLS = 4;
 
 interface Props {
   lang: Lang;
   dek?: CryptoKey | null;
   vaultActive?: boolean;
+  savedAlters?: SavedAlter[];
+  unlockedAlterIds?: string[];
+  switchLogs?: SwitchLog[];
 }
 
-export default function CommunicationCards({ lang, dek = null, vaultActive = false }: Props) {
+export default function CommunicationCards({ lang, dek = null, vaultActive = false, savedAlters = [], unlockedAlterIds = [], switchLogs = [] }: Props) {
   const [data, setData] = useState<CommCardsData>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const skipNextSave = useRef(true);
@@ -322,6 +336,55 @@ export default function CommunicationCards({ lang, dek = null, vaultActive = fal
   const [form, setForm] = useState<FormState | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [showIndex, setShowIndex] = useState<number | null>(null);
+
+  // ── Qui parle ? (filtre par alter, mémorisé) ──
+  const [sel, setSel] = useState<string | null>(null);
+  const [recent, setRecent] = useState<string[]>([]);
+  const [whoSearch, setWhoSearch] = useState('');
+  const [formSearch, setFormSearch] = useState('');
+  useEffect(() => {
+    try {
+      const w = JSON.parse(localStorage.getItem(WHO_KEY) || '{}');
+      if (typeof w.sel === 'string') setSel(w.sel);
+      if (Array.isArray(w.recent)) setRecent(w.recent.filter((x: unknown) => typeof x === 'string'));
+    } catch { /* préférence d'affichage : on repart de zéro */ }
+  }, []);
+  useEffect(() => {
+    try { localStorage.setItem(WHO_KEY, JSON.stringify({ sel, recent })); } catch { /* ignoré */ }
+  }, [sel, recent]);
+
+  // Les alters verrouillés (filtre de confidentialité) n'apparaissent ni en pastille ni en suggestion.
+  const alterById = useMemo(() => new Map(savedAlters.map(a => [a.id, a])), [savedAlters]);
+  const pickable = useMemo(
+    () => savedAlters.filter(a => !isAlterLocked(a, unlockedAlterIds)),
+    [savedAlters, unlockedAlterIds],
+  );
+  const nameOf = (id: string) => {
+    const a = alterById.get(id);
+    return a && !isAlterLocked(a, unlockedAlterIds) ? (a.alterName || '?') : null;
+  };
+  const activeSel = sel && pickable.some(a => a.id === sel) ? sel : null;
+  const frontIds = useMemo(() => {
+    const live = switchLogs.filter(l => !l.endTimestamp).sort((a, b) => b.timestamp - a.timestamp)[0];
+    return live ? live.alterIds : [];
+  }, [switchLogs]);
+  const pillIds = useMemo(() => {
+    const ids = Array.from(new Set([...frontIds, ...recent])).filter(id => pickable.some(a => a.id === id)).slice(0, MAX_PILLS);
+    return activeSel && !ids.includes(activeSel) ? [...ids, activeSel] : ids;
+  }, [frontIds, recent, pickable, activeSel]);
+  const chooseAlter = (id: string | null) => {
+    setSel(id);
+    if (id) setRecent(r => [id, ...r.filter(x => x !== id)].slice(0, 8));
+    setWhoSearch('');
+  };
+  const suggest = (q: string, exclude: string[] = []) => {
+    const n = q.trim().toLowerCase();
+    if (!n) return [];
+    return pickable
+      .filter(a => !exclude.includes(a.id) && (a.alterName || '').toLowerCase().includes(n))
+      .sort((x, y) => Number((y.alterName || '').toLowerCase().startsWith(n)) - Number((x.alterName || '').toLowerCase().startsWith(n)))
+      .slice(0, 5);
+  };
 
   // Chargement (re-déclenché à chaque verrouillage / déverrouillage du coffre).
   useEffect(() => {
@@ -362,17 +425,22 @@ export default function CommunicationCards({ lang, dek = null, vaultActive = fal
       text: data.overrides[b.id] ?? tr(lang, b.fr, b.en),
       builtin: true,
       edited: b.id in data.overrides,
+      alterIds: [],
     }));
-    const custom = data.custom.map<ResolvedCard>(c => ({ id: c.id, category: c.category, text: c.text, builtin: false, edited: false }));
+    const custom = data.custom.map<ResolvedCard>(c => ({ id: c.id, category: c.category, text: c.text, builtin: false, edited: false, alterIds: (c.alterIds || []).filter(id => alterById.has(id)) }));
     return [...builtin, ...custom];
-  }, [data, lang]);
+  }, [data, lang, alterById]);
 
   const visible: ResolvedCard[] = useMemo(() => {
-    if (tab === 'fav') {
-      return data.pinned.map(id => all.find(c => c.id === id)).filter((c): c is ResolvedCard => !!c);
-    }
-    return all.filter(c => c.category === tab);
-  }, [all, tab, data.pinned]);
+    const base = tab === 'fav'
+      ? data.pinned.map(id => all.find(c => c.id === id)).filter((c): c is ResolvedCard => !!c)
+      : all.filter(c => c.category === tab);
+    if (!activeSel) return base;
+    // Alter choisi : ses cartes d'abord, puis les cartes communes. Les cartes des autres alters sont masquées.
+    const own = base.filter(c => c.alterIds.includes(activeSel)).map(c => ({ ...c, section: 'own' as const }));
+    const common = base.filter(c => c.alterIds.length === 0).map(c => ({ ...c, section: 'common' as const }));
+    return [...own, ...common];
+  }, [all, tab, data.pinned, activeSel]);
 
   const isPinned = (id: string) => data.pinned.includes(id);
   const togglePin = (id: string) =>
@@ -381,11 +449,13 @@ export default function CommunicationCards({ lang, dek = null, vaultActive = fal
   // ── Formulaire ──
   const openNew = () => {
     setConfirmId(null);
-    setForm({ builtin: false, text: '', category: tab === 'fav' ? 'comm' : tab });
+    setFormSearch('');
+    setForm({ builtin: false, text: '', category: tab === 'fav' ? 'comm' : tab, alterIds: activeSel ? [activeSel] : [] });
   };
   const openEdit = (c: ResolvedCard) => {
     setConfirmId(null);
-    setForm({ id: c.id, builtin: c.builtin, text: c.text, category: c.category });
+    setFormSearch('');
+    setForm({ id: c.id, builtin: c.builtin, text: c.text, category: c.category, alterIds: c.alterIds });
   };
 
   const saveForm = () => {
@@ -394,7 +464,7 @@ export default function CommunicationCards({ lang, dek = null, vaultActive = fal
     if (!text) return;
     if (!form.id) {
       const id = newId();
-      setData(d => ({ ...d, custom: [...d.custom, { id, category: form.category, text }] }));
+      setData(d => ({ ...d, custom: [...d.custom, { id, category: form.category, text, ...(form.alterIds.length ? { alterIds: form.alterIds } : {}) }] }));
       setTab(form.category);
     } else if (form.builtin) {
       const original = BUILTIN.find(b => b.id === form.id);
@@ -405,7 +475,7 @@ export default function CommunicationCards({ lang, dek = null, vaultActive = fal
         return { ...d, overrides };
       });
     } else {
-      setData(d => ({ ...d, custom: d.custom.map(c => c.id === form.id ? { ...c, text, category: form.category } : c) }));
+      setData(d => ({ ...d, custom: d.custom.map(c => c.id === form.id ? { ...c, text, category: form.category, alterIds: form.alterIds.length ? form.alterIds : undefined } : c) }));
     }
     setForm(null);
   };
@@ -445,6 +515,43 @@ export default function CommunicationCards({ lang, dek = null, vaultActive = fal
             "Ready-made phrases to show or send when you can't speak or explain. Tap a card to display it full screen.")}
         </p>
       </div>
+
+      {/* Qui parle ? */}
+      {pickable.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs font-black uppercase tracking-wider text-app-muted">{tr(lang, 'Qui parle ?', 'Who is speaking?')}</p>
+          <div className="flex flex-wrap gap-2" role="group" aria-label={tr(lang, 'Qui parle ?', 'Who is speaking?')}>
+            <button type="button" aria-pressed={!activeSel} onClick={() => chooseAlter(null)} className={tabBtn(!activeSel)}>
+              {tr(lang, 'Tous', 'Everyone')}
+            </button>
+            {pillIds.map(id => (
+              <button key={id} type="button" aria-pressed={activeSel === id} onClick={() => chooseAlter(id)} className={tabBtn(activeSel === id)}>
+                {frontIds.includes(id) && <span className="w-2 h-2 rounded-full bg-green-500" role="img" aria-label={tr(lang, 'au front', 'fronting')} />}
+                {nameOf(id)}
+              </button>
+            ))}
+          </div>
+          <div className="relative">
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-app-muted pointer-events-none" />
+            <input
+              type="text" value={whoSearch} onChange={e => setWhoSearch(e.target.value)}
+              placeholder={tr(lang, 'Chercher un alter', 'Search for an alter')}
+              className={`${inputCls} !pl-10`}
+            />
+            {suggest(whoSearch).length > 0 && (
+              <ul className="mt-1 bg-app-card border border-app-border rounded-xl overflow-hidden">
+                {suggest(whoSearch).map(a => (
+                  <li key={a.id}>
+                    <button type="button" onClick={() => chooseAlter(a.id)} className="w-full text-left px-4 py-3 min-h-[44px] text-sm font-semibold text-app-text hover:bg-app-accent/5">
+                      {a.alterName}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Onglets */}
       <div className="flex flex-wrap gap-2" role="tablist">
@@ -492,6 +599,38 @@ export default function CommunicationCards({ lang, dek = null, vaultActive = fal
               ))}
             </div>
           )}
+          {!form.builtin && pickable.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-black uppercase tracking-wider text-app-muted">
+                {tr(lang, 'Pour qui ?', 'For whom?')} <span className="font-medium normal-case tracking-normal">{tr(lang, '(facultatif — vide = pour tout le monde)', '(optional — empty = for everyone)')}</span>
+              </p>
+              {form.alterIds.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {form.alterIds.map(id => (
+                    <button key={id} type="button" onClick={() => setForm({ ...form, alterIds: form.alterIds.filter(x => x !== id) })}
+                      aria-label={`${tr(lang, 'Retirer', 'Remove')} ${nameOf(id) ?? ''}`}
+                      className="flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-full bg-app-accent text-white text-xs font-bold">
+                      {nameOf(id) ?? tr(lang, 'Alter verrouillé', 'Locked alter')}
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  ))}
+                </div>
+              )}
+              <input type="text" value={formSearch} onChange={e => setFormSearch(e.target.value)} placeholder={tr(lang, 'Chercher un alter', 'Search for an alter')} className={inputCls} />
+              {suggest(formSearch, form.alterIds).length > 0 && (
+                <ul className="bg-app-card border border-app-border rounded-xl overflow-hidden">
+                  {suggest(formSearch, form.alterIds).map(a => (
+                    <li key={a.id}>
+                      <button type="button" onClick={() => { setForm({ ...form, alterIds: [...form.alterIds, a.id] }); setFormSearch(''); }}
+                        className="w-full text-left px-4 py-3 min-h-[44px] text-sm font-semibold text-app-text hover:bg-app-accent/5">
+                        {a.alterName}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <div className="flex flex-wrap gap-2 items-center">
             <button type="button" onClick={saveForm} disabled={!form.text.trim()} className="px-5 py-3 min-h-[44px] rounded-xl bg-app-accent text-white text-xs font-extrabold uppercase tracking-widest hover:opacity-90 disabled:opacity-40 transition-opacity">
               {tr(lang, 'Enregistrer', 'Save')}
@@ -524,11 +663,22 @@ export default function CommunicationCards({ lang, dek = null, vaultActive = fal
         </div>
       ) : (
         <ul className="space-y-3">
+          {activeSel && !visible.some(c => c.section === 'own') && (
+            <li className="text-sm text-app-muted">{trf(lang, '{0} n’a pas encore de carte ici. Les cartes communes restent disponibles.', '{0} has no cards here yet. Shared cards are still available.', [nameOf(activeSel) ?? ''])}</li>
+          )}
           {visible.map((c, i) => {
             const meta = catMeta(c.category);
             const confirming = confirmId === c.id;
+            const header = c.section && c.section !== visible[i - 1]?.section
+              ? (c.section === 'own'
+                  ? trf(lang, 'Cartes de {0}', 'Cards for {0}', [nameOf(activeSel as string) ?? ''])
+                  : tr(lang, 'Cartes communes', 'Shared cards'))
+              : null;
+            const tags = c.alterIds.filter(id => id !== activeSel).map(nameOf).filter((n): n is string => !!n);
             return (
-              <li key={c.id} className="flex items-stretch bg-app-card border border-app-border/40 rounded-2xl overflow-hidden" style={{ borderLeft: `5px solid ${meta.color}` }}>
+              <React.Fragment key={c.id}>
+              {header && <li className="pt-2 text-xs font-black uppercase tracking-wider text-app-muted">{header}</li>}
+              <li className="flex items-stretch bg-app-card border border-app-border/40 rounded-2xl overflow-hidden" style={{ borderLeft: `5px solid ${meta.color}` }}>
                 <button
                   type="button"
                   onClick={() => setShowIndex(i)}
@@ -536,6 +686,11 @@ export default function CommunicationCards({ lang, dek = null, vaultActive = fal
                   aria-label={`${tr(lang, 'Afficher en grand', 'Show full screen')} : ${c.text}`}
                 >
                   {c.text}
+                  {tags.length > 0 && (
+                    <span className="flex flex-wrap gap-1.5 mt-2">
+                      {tags.map(n => <span key={n} className="px-2 py-0.5 rounded-full bg-app-bg border border-app-border text-[11px] font-bold text-app-muted">{n}</span>)}
+                    </span>
+                  )}
                   {c.edited && <span className="ml-2 text-[10px] font-bold text-app-muted">{tr(lang, '(modifiée)', '(edited)')}</span>}
                 </button>
                 {confirming ? (
@@ -561,6 +716,7 @@ export default function CommunicationCards({ lang, dek = null, vaultActive = fal
                   </div>
                 )}
               </li>
+              </React.Fragment>
             );
           })}
         </ul>

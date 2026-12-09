@@ -16389,7 +16389,7 @@ if (!isHavenBackup(parsed)) {
         })()}
 
         {currentTab === 'communication' && (
-          <CommunicationCards lang={lang} dek={dek} vaultActive={!!vaultMeta} />
+          <CommunicationCards lang={lang} dek={dek} vaultActive={!!vaultMeta} savedAlters={savedAlters} unlockedAlterIds={unlockedAlterIds} switchLogs={switchLogs} />
         )}
 
         {currentTab === 'health' && (() => {
@@ -19278,10 +19278,13 @@ if (!isHavenBackup(parsed)) {
                         {tr(lang, 'Action irréversible', 'Irreversible action')}
                       </h3>
                       <p className="text-xs text-app-muted leading-relaxed">
-                        {lang === 'fr' ? (
-                          <>Pour confirmer, tape le nom du sous-système <strong className="text-app-text">{subToDelete?.name}</strong> ci-dessous. Tout ce qu'il contient sera supprimé définitivement.</>
-                        ) : (
-                          <>To confirm, type the subsystem name <strong className="text-app-text">{subToDelete?.name}</strong> below. Everything inside will be permanently deleted.</>
+                        {tr(lang, 'Pour confirmer, tape le nom du sous-système', 'To confirm, type the subsystem name')}
+                        {' '}
+                        <strong className="text-app-text">{subToDelete?.name}</strong>
+                        {' '}
+                        {tr(lang,
+                          'ci-dessous. Tout ce qu’il contient sera supprimé définitivement.',
+                          'below. Everything inside will be permanently deleted.',
                         )}
                       </p>
                     </div>
