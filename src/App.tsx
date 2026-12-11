@@ -15,7 +15,7 @@ import CommunicationCards from './CommunicationCards';
 import { loadCommCards } from './CommunicationCards';
 import { collectStored, applyStored, mergeList } from './backupExtras';
 import { buildJournalFolders, isAlterLocked, alterFolderKey, folderAlterId } from './journalFolders';
-import { isNativeApp, buildReminders, reminderSignature, syncNativeReminders, cancelAllNativeReminders, getExactAlarmStatus, openExactAlarmSettings, notifyRemindersDirty, REMINDERS_DIRTY_EVENT, ReminderTarget, ExactAlarmStatus } from './nativeReminders';
+import { isNativeApp, buildReminders, listPendingReminders, explainPlanning, reminderSignature, syncNativeReminders, cancelAllNativeReminders, getExactAlarmStatus, openExactAlarmSettings, notifyRemindersDirty, REMINDERS_DIRTY_EVENT, ReminderTarget, ExactAlarmStatus } from './nativeReminders';
 import SpectrumTool, { SpectrumCriterion } from './components/SpectrumTool';
 import { buildFrontIntervals, formatDuration } from './switchCalendar';
 import React, { useState, useRef, useCallback, useEffect, JSX } from 'react';
@@ -1384,6 +1384,10 @@ export default function App() {
         const { LocalNotifications } = await import('@capacitor/local-notifications');
         await LocalNotifications.schedule({ notifications: [{ id: 700_099_999, title, body, schedule: { at: new Date(Date.now() + 15000), allowWhileIdle: true } }] });
         lines.push(tr(lang, '✓ Notification programmée dans 15 secondes : ferme l’app ou verrouille l’écran pour vérifier qu’elle sonne app fermée.', '✓ Notification scheduled in 15 seconds: close the app or lock the screen to check it rings while closed.'));
+        lines.push(...(await listPendingReminders(lang)));
+        const systemIds = ['main', ...parallelSystems.map(s => s.id)];
+        const planning = (await Promise.all(systemIds.map(id => loadPlanning(id, dek)))).flat();
+        lines.push(...explainPlanning(planning, Date.now(), lang));
         const exact = await getExactAlarmStatus();
         if (exact === 'denied' || exact === 'prompt') lines.push(tr(lang, '⚠ Alarmes exactes non autorisées : les rappels peuvent arriver avec du retard (réglages Android → Alarmes et rappels).', '⚠ Exact alarms not allowed: reminders may be late (Android settings → Alarms & reminders).'));
       } else {
@@ -2329,10 +2333,10 @@ export default function App() {
       try { remindedIds = JSON.parse(localStorage.getItem(REMINDED_STORAGE_KEY) || '[]'); } catch { /* ignore */ }
       let changed = false;
       planningEntries.forEach(en => {
-        if (!en.time || !en.reminderMinutes || remindedIds.includes(en.id)) return;
+        if (!en.time || en.reminderMinutes == null || remindedIds.includes(en.id)) return;
         const target = new Date(`${en.date}T${en.time}:00`).getTime();
         const triggerAt = target - en.reminderMinutes * 60000;
-        if (now >= triggerAt && now < target) {
+        if (now >= triggerAt && now < target + (en.reminderMinutes === 0 ? 60000 : 0)) {
           fireLocalNotification(tr(lang, '✦ Rappel de planning', '✦ Planning reminder'), `${en.time} — ${en.text}`, {
             onClick: () => setCurrentTab('planning'),
           });

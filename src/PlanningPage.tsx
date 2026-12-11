@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { SavedAlter } from './types';
 import { readMaybeEncrypted, writeMaybeEncrypted, migrateKeyIfNeeded } from './vaultStorage';
-import { notifyRemindersDirty } from './nativeReminders';
+import { notifyRemindersDirty, isNativeApp } from './nativeReminders';
 import { tr, type Lang, trf, weekdayNamesOf, monthNamesOf } from './i18n';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -105,6 +105,7 @@ const BUJO_CONFIG: Record<BuJoType, { label: string; labelEn: string; color: str
 const BUJO_ORDER: BuJoType[] = ['task', 'event', 'appointment', 'note', 'important', 'urgent', 'idea', 'birthday', 'done', 'postponed', 'inProgress'];
 
 const REMINDER_OPTIONS: { value: number; label: string; labelEn: string }[] = [
+  { value: 0, label: 'À l\'heure prévue', labelEn: 'At the scheduled time' },
   { value: 5, label: '5 minutes avant', labelEn: '5 minutes before' },
   { value: 15, label: '15 minutes avant', labelEn: '15 minutes before' },
   { value: 30, label: '30 minutes avant', labelEn: '30 minutes before' },
@@ -875,7 +876,9 @@ export default function PlanningPage({ savedAlters, lang, activeSystemId = 'main
                   ))}
                 </select>
                 <p className="text-[9px] text-app-muted">
-                  {t('Une notification s\'affiche si l\'app est ouverte au moment du rappel.', 'A notification appears if the app is open at reminder time.')}
+                  {isNativeApp()
+                    ? t('Le rappel sonne même app fermée (rappel programmé par Android).', 'The reminder rings even when the app is closed (scheduled by Android).')
+                    : t('Une notification s\'affiche si l\'app est ouverte au moment du rappel.', 'A notification appears if the app is open at reminder time.')}
                 </p>
               </div>
             )}

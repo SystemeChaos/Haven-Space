@@ -96,7 +96,7 @@ export interface PlannedReminder {
 }
 
 // --- Utilitaires -------------------------------------------------------------------------------
-function parseHM(value: string | undefined): { hh: number; mm: number } | null {
+function parseHM(value: string | null | undefined): { hh: number; mm: number } | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec((value || '').trim());
   if (!m) return null;
   const hh = Number(m[1]);
@@ -198,7 +198,7 @@ export function buildReminders(input: ReminderInput): PlannedReminder[] {
   // Planning : une notification unique à (heure de l'entrée − délai de rappel), seulement dans le futur.
   for (const en of input.planning) {
     if (en.type === 'done') continue; // déjà effectué : inutile de rappeler
-    if (!en.time || !en.reminderMinutes || en.reminderMinutes <= 0) continue;
+    if (!en.time || en.reminderMinutes == null || en.reminderMinutes < 0) continue;
     const hm = parseHM(en.time);
     if (!hm) continue;
     const target = localTimestamp(en.date, hm.hh, hm.mm);
@@ -298,6 +298,46 @@ export function syncNativeReminders(reminders: PlannedReminder[], lang: Lang): P
       })),
     });
     return { scheduled: reminders.length, permission: true };
+  });
+}
+
+// --- Diagnostic (bouton « Tester » des réglages) ------------------------------------------------------
+/** Ce qu'Android a vraiment en attente de la part de l'app : la preuve qu'un rappel est programmé. */
+export async function listPendingReminders(lang: Lang): Promise<string[]> {
+  try {
+    const LN = await plugin();
+    const ours = (await LN.getPending()).notifications
+      .filter(n => n.id >= ID_BASE && n.id < ID_BASE + ID_SPAN)
+      .sort((a, b) => (a.schedule?.at?.getTime() ?? 0) - (b.schedule?.at?.getTime() ?? 0));
+    if (ours.length === 0) return [tr(lang, '• Aucun rappel programmé côté Android pour le moment.', '• No reminder is scheduled on the Android side right now.')];
+    const lines: string[] = [tr(lang, `• ${ours.length} rappel(s) programmé(s) côté Android :`, `• ${ours.length} reminder(s) scheduled on the Android side:`)];
+    for (const n of ours.slice(0, 4)) {
+      const at = n.schedule?.at;
+      const when = at ? `${at.toLocaleDateString(lang)} ${pad(at.getHours())}:${pad(at.getMinutes())}` : tr(lang, 'chaque jour', 'daily');
+      lines.push(`   ${when} — ${n.title}`);
+    }
+    return lines;
+  } catch {
+    return [];
+  }
+}
+
+/** Explique, pour les prochaines entrées de planning avec une heure, pourquoi un rappel est (ou n'est pas) programmé. */
+export function explainPlanning(planning: ReminderPlanningEntry[], now: number, lang: Lang): string[] {
+  const upcoming = planning
+    .filter(en => en.type !== 'done' && en.time && parseHM(en.time))
+    .map(en => { const hm = parseHM(en.time)!; return { en, target: localTimestamp(en.date, hm.hh, hm.mm) }; })
+    .filter((x): x is { en: ReminderPlanningEntry; target: number } => x.target !== null && x.target > now)
+    .sort((a, b) => a.target - b.target)
+    .slice(0, 4);
+  if (upcoming.length === 0) return [tr(lang, '• Planning : aucune entrée à venir avec une heure.', '• Planning: no upcoming entry with a time.')];
+  return upcoming.map(({ en, target }) => {
+    const label = `${en.date.slice(5)} ${en.time} « ${en.text.slice(0, 18)} »`;
+    if (en.reminderMinutes == null) return `• ${label} : ${tr(lang, 'aucun rappel choisi sur cette entrée', 'no reminder chosen on this entry')}`;
+    const at = target - en.reminderMinutes * 60000;
+    if (at < now + MIN_LEAD_MS) return `• ${label} : ${tr(lang, 'le moment du rappel est déjà passé (heure de l’entrée − délai)', 'the reminder time has already passed (entry time − delay)')}`;
+    const d = new Date(at);
+    return `• ${label} : ${tr(lang, 'rappel prévu à', 'reminder planned at')} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   });
 }
 
