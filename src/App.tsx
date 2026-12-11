@@ -1332,20 +1332,68 @@ export default function App() {
       }
       return;
     }
+    await showWebNotification(title, body, options);
+  };
+
+  // Web/PWA : Android (Chrome) interdit `new Notification()` — il faut passer par le service worker.
+  // Le clic arrive donc via un message du service worker (public/notif-sw.js), retrouvé grâce au tag.
+  const webNotifClicksRef = useRef<globalThis.Map<string, () => void>>(new globalThis.Map());
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMsg = (ev: MessageEvent) => {
+      if (ev.data?.type === 'hs-notif-click') webNotifClicksRef.current.get(ev.data.tag)?.();
+    };
+    navigator.serviceWorker.addEventListener('message', onMsg);
+    return () => navigator.serviceWorker.removeEventListener('message', onMsg);
+  }, []);
+
+  const showWebNotification = async (
+    title: string,
+    body: string,
+    options?: { icon?: string; badge?: string; tag?: string; onClick?: () => void }
+  ) => {
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
-    const notif = new Notification(title, {
-      body,
-      icon: options?.icon || '/icon-192.png',
-      badge: options?.badge || '/icon-192.png',
-      tag: options?.tag,
-    });
-    if (options?.onClick) {
-      notif.onclick = () => {
-        window.focus();
-        options.onClick!();
-        notif.close();
-      };
+    const tag = options?.tag ?? (options?.onClick ? `hs-${Date.now()}` : undefined);
+    if (tag && options?.onClick) webNotifClicksRef.current.set(tag, options.onClick);
+    const opts = { body, icon: options?.icon || '/Haven-Space/icons/icon-192.png', badge: '/Haven-Space/icons/icon-192.png', tag };
+    try {
+      const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
+      if (reg) { await reg.showNotification(title, opts); return; }
+      const notif = new Notification(title, opts);
+      if (options?.onClick) notif.onclick = () => { window.focus(); options.onClick!(); notif.close(); };
+    } catch (e) {
+      console.warn('[Haven Space] Notification web impossible :', e);
+      throw e;
     }
+  };
+
+  // Bouton « Tester » des réglages : dit précisément pourquoi une notification ne sort pas.
+  const [notifTestMsg, setNotifTestMsg] = useState('');
+  const sendTestNotification = async () => {
+    const title = '✦ Haven Space';
+    const body = tr(lang, 'Test : si tu vois ça, les notifications marchent.', 'Test: if you can read this, notifications work.');
+    const lines: string[] = [];
+    if (!notifBrowser) lines.push(tr(lang, '⚠ L’interrupteur « Notifications navigateur » est désactivé : aucun rappel n’est envoyé tant qu’il l’est.', '⚠ The “Browser notifications” switch is off: no reminder is sent while it is off.'));
+    const granted = await requestBrowserNotifPermission();
+    if (!granted) {
+      setNotifTestMsg([...lines, tr(lang, '✗ Permission refusée : autorise les notifications pour Haven Space dans les réglages du téléphone ou du navigateur.', '✗ Permission denied: allow notifications for Haven Space in your phone or browser settings.')].join('\n'));
+      return;
+    }
+    try {
+      if (isNativeApp()) {
+        const { LocalNotifications } = await import('@capacitor/local-notifications');
+        await LocalNotifications.schedule({ notifications: [{ id: 700_099_999, title, body, schedule: { at: new Date(Date.now() + 15000), allowWhileIdle: true } }] });
+        lines.push(tr(lang, '✓ Notification programmée dans 15 secondes : ferme l’app ou verrouille l’écran pour vérifier qu’elle sonne app fermée.', '✓ Notification scheduled in 15 seconds: close the app or lock the screen to check it rings while closed.'));
+        const exact = await getExactAlarmStatus();
+        if (exact === 'denied' || exact === 'prompt') lines.push(tr(lang, '⚠ Alarmes exactes non autorisées : les rappels peuvent arriver avec du retard (réglages Android → Alarmes et rappels).', '⚠ Exact alarms not allowed: reminders may be late (Android settings → Alarms & reminders).'));
+      } else {
+        await showWebNotification(title, body, { tag: 'hs-test' });
+        lines.push(tr(lang, '✓ Notification envoyée. Sur le web, les rappels ne partent que si l’app est ouverte ou récemment active.', '✓ Notification sent. On the web, reminders only fire while the app is open or recently active.'));
+      }
+    } catch (e) {
+      lines.push(`✗ ${(e as Error)?.message || String(e)}`);
+    }
+    setNotifTestMsg(lines.join('\n'));
   };
 
   const fireSwitchNotifications = (alterNames: string[], status: string, avatar?: string) => {
@@ -9855,6 +9903,13 @@ if (!isHavenBackup(parsed)) {
                             <div className={`absolute top-0.5 w-3 h-3 rounded-full bg-white shadow transition-all ${notifBrowser ? 'left-[18px]' : 'left-0.5'}`} />
                           </div>
                         </button>
+                        <button
+                          onClick={sendTestNotification}
+                          className="px-3 py-2.5 min-h-[44px] bg-app-bg/50 border border-app-border/10 hover:border-app-accent/30 transition-colors rounded-xl text-xs font-bold text-app-text text-left"
+                        >
+                          🔔 {tr(lang, 'Tester les notifications', 'Test notifications')}
+                        </button>
+                        {notifTestMsg && <p className="px-1 text-[11px] text-app-muted whitespace-pre-line">{notifTestMsg}</p>}
                         {/* Rappel d'hydratation — opt-in séparé, lié au Jardin de l'Éco-Système */}
                         <button
                           onClick={() => setHydroReminderOn(o => !o)}

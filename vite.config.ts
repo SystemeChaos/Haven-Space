@@ -7,7 +7,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
   return {
-    base: '/Haven-Space/',
+    base: env.CAPACITOR_BUILD === 'true' ? '/' : '/Haven-Space/',
     plugins: [
       react(),
       tailwindcss(),
@@ -37,6 +37,7 @@ export default defineConfig(({mode}) => {
           // et supprime les anciens caches — sans ça, une session déjà ouverte (ou la PWA installée)
           // peut rester bloquée sur une ancienne version dont les fichiers ont disparu du serveur,
           // ce qui donne un écran blanc.
+          importScripts: ['notif-sw.js'],
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
