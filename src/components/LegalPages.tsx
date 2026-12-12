@@ -62,6 +62,15 @@ export default function LegalPages({ initialPage = 'privacy', onBack, onPageChan
       missionText1: 'Haven Space est un outil conçu pour et par la communauté plurielle (TDI/OSDD et systèmes pluriels). Il offre un espace safe et privé pour documenter, comprendre et célébrer chaque membre d\'un système — sans jugement, à son propre rythme.',
       missionText2: 'L\'application permet de créer des fiches détaillées pour chaque alter, de cartographier les relations entre eux, de tenir un journal, de suivre les switchs (avec humeurs et cuillères), de discuter en interne et de gérer les moments difficiles grâce à des outils d\'ancrage — le tout sans jamais quitter ton appareil.',
       missionText3: 'Haven Space grandit avec les besoins réels de ses utilisateurices : chaque fonctionnalité est née d\'un vrai vécu, pas d\'une liste de cases à cocher.',
+      installTitle: 'Installe-la sur ton appareil',
+      installIntro: 'Haven Space est une PWA : une application web que tu installes directement depuis ton navigateur, sans boutique d\'applications ni compte. Elle s\'ouvre comme une vraie app, fonctionne sans connexion.',
+      installIos: 'iPhone & iPad',
+      installIosDesc: 'Dans Safari, touche le bouton Partager, puis « Sur l\'écran d\'accueil ».',
+      installAndroid: 'Android & Samsung',
+      installAndroidDesc: 'Dans Chrome ou Samsung Internet, ouvre le menu ⋮, puis « Installer l\'application » (ou « Ajouter à l\'écran d\'accueil »).',
+      installDesktop: 'Ordinateur',
+      installDesktopDesc: 'Sur Chrome ou Edge (Windows, Mac, Linux), clique sur l\'icône d\'installation dans la barre d\'adresse. Sur Mac avec Safari : Fichier, puis « Ajouter au Dock ».',
+      installNote: 'Tes données restent sur l\'appareil où tu l\'installes : pense à exporter une sauvegarde JSON pour passer d\'un appareil à un autre.',
       valuesTitle: 'Nos valeurs',
       valPrivacy: 'Confidentialité totale',
       valPrivacyDesc: 'Tes données restent sur ton appareil. Point.',
@@ -234,6 +243,15 @@ export default function LegalPages({ initialPage = 'privacy', onBack, onPageChan
       missionText1: 'Haven Space is designed specifically for and with the plural community (DID, OSDD, and other forms of multiplicity). It provides a quiet, offline-safe haven to map out, understand, and honor every member of your system — without judgment, at your own pace.',
       missionText2: 'Draft deep alter profiles, map the relationships between members, keep a daily internal journal, log switches (with mood and spoon tracking), chat internally, and reach for grounding tools during hard moments — all privately on your device.',
       missionText3: 'Haven Space grows alongside the real needs of the people using it: every feature comes from lived experience, not a checklist.',
+      installTitle: 'Install it on your device',
+      installIntro: 'Haven Space is a PWA: a web app you install straight from your browser, with no app store and no account. It opens like a real app, works offline and updates itself.',
+      installIos: 'iPhone & iPad',
+      installIosDesc: 'In Safari, tap the Share button, then “Add to Home Screen”.',
+      installAndroid: 'Android & Samsung',
+      installAndroidDesc: 'In Chrome or Samsung Internet, open the ⋮ menu, then “Install app” (or “Add to Home screen”).',
+      installDesktop: 'Computer',
+      installDesktopDesc: 'In Chrome or Edge (Windows, Mac, Linux), click the install icon in the address bar. On Mac with Safari: File, then “Add to Dock”.',
+      installNote: 'Your data stays on the device where you install it: remember to export a JSON backup to move from one device to another.',
       valuesTitle: 'Our Beliefs',
       valPrivacy: 'Ultimate Privacy',
       valPrivacyDesc: 'Your personal records stay in your hands. Period.',
@@ -1258,6 +1276,27 @@ export default function LegalPages({ initialPage = 'privacy', onBack, onPageChan
             <p className="text-xs leading-relaxed text-app-muted font-medium">
               {currentT.missionText3}
             </p>
+          </div>
+
+          <div className="p-6 bg-app-card border border-app-border rounded-2xl space-y-4 shadow-sm">
+            <div className="text-sm font-black uppercase tracking-wider flex items-center gap-2">
+              <Smartphone size={15} className="text-app-accent" />
+              <span>{currentT.installTitle}</span>
+            </div>
+            <p className="text-xs leading-relaxed text-app-muted font-medium">{currentT.installIntro}</p>
+            <div className="space-y-3">
+              {[
+                { label: currentT.installIos, desc: currentT.installIosDesc },
+                { label: currentT.installAndroid, desc: currentT.installAndroidDesc },
+                { label: currentT.installDesktop, desc: currentT.installDesktopDesc },
+              ].map(({ label, desc }) => (
+                <div key={label} className="space-y-1">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-app-accent">{label}</p>
+                  <p className="text-xs leading-relaxed text-app-muted font-medium">{desc}</p>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs leading-relaxed text-app-text font-semibold">{currentT.installNote}</p>
           </div>
 
           <div className="space-y-4">
