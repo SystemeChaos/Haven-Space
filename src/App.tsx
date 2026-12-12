@@ -2813,6 +2813,20 @@ export default function App() {
         innerworldData: await collectInnerworldData()
   });
 
+  const [pendingBackupFile, setPendingBackupFile] = useState<File | null>(null);
+  const savePendingBackup = async () => {
+    if (!pendingBackupFile) return;
+    try {
+      await navigator.share({ files: [pendingBackupFile], title: pendingBackupFile.name });
+      setPendingBackupFile(null);
+      setJsonSuccess(tr(lang, 'Fichier de sauvegarde exporté avec succès !', 'Backup file exported successfully!'));
+      localStorage.setItem('hs-last-json-export', String(Date.now()));
+      notifyRemindersDirty();
+    } catch (e) {
+      if ((e as DOMException)?.name !== 'AbortError') setJsonError(tr(lang, 'Impossible d’ouvrir le partage sur cet appareil.', 'Could not open the share sheet on this device.'));
+    }
+  };
+
   const handleExportJSON = async () => {
     try {
       const dataToExport = await buildBackupData();
@@ -2831,7 +2845,12 @@ export default function App() {
             shared = true;
           } catch (e) {
             if ((e as DOMException)?.name === 'AbortError') return; // annulé volontairement
-            // autre erreur (ex. geste utilisateur expiré) : on retombe sur le téléchargement classique
+            // Geste utilisateur expiré (la préparation a pris du temps) : on garde le fichier prêt,
+            // un 2e appui sur « Enregistrer le fichier » relance le partage sans délai.
+            setPendingBackupFile(file);
+            setJsonSuccess(tr(lang, 'Fichier prêt : touche « Enregistrer le fichier » pour le sauvegarder.', 'File ready: tap “Save file” to store it.'));
+            setJsonError(null);
+            return;
           }
         }
       }
@@ -18888,6 +18907,16 @@ if (!isHavenBackup(parsed)) {
                     <Download className="w-4 h-4" />
                     <span>{tr(lang, 'Exporter en JSON', 'Export JSON Backup')}</span>
                   </button>
+                  {pendingBackupFile && (
+                    <button
+                      type="button"
+                      onClick={savePendingBackup}
+                      className="w-full px-5 py-3 min-h-[44px] bg-app-card border-2 border-app-accent font-extrabold uppercase text-xs tracking-widest text-app-text rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>{tr(lang, 'Enregistrer le fichier', 'Save file')}</span>
+                    </button>
+                  )}
 
                   <div className="p-3.5 bg-app-bg/50 border border-app-border/40 rounded-xl space-y-1">
                     <p className="text-[10px] font-black uppercase tracking-widest text-app-muted flex items-center gap-1.5">
