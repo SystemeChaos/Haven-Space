@@ -2817,13 +2817,34 @@ export default function App() {
     try {
       const dataToExport = await buildBackupData();
 
-      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(dataToExport, null, 2));
-      const downloadAnchor = document.createElement('a');
-      downloadAnchor.setAttribute("href", dataStr);
-      downloadAnchor.setAttribute("download", `heaven_space_backup_${new Date().toISOString().split('T')[0]}.json`);
-      document.body.appendChild(downloadAnchor);
-      downloadAnchor.click();
-      downloadAnchor.remove();
+      const fileName = `heaven_space_backup_${new Date().toISOString().split('T')[0]}.json`;
+      const blob = new Blob([JSON.stringify(dataToExport, null, 2)], { type: 'application/json' });
+      // iPhone/iPad : le « téléchargement » d'un lien ne fait rien (surtout dans la PWA installée).
+      // On passe par la feuille de partage, qui propose « Enregistrer dans Fichiers ».
+      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      let shared = false;
+      if (isIOS && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
+        const file = new File([blob], fileName, { type: 'application/json' });
+        if (navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({ files: [file], title: fileName });
+            shared = true;
+          } catch (e) {
+            if ((e as DOMException)?.name === 'AbortError') return; // annulé volontairement
+            // autre erreur (ex. geste utilisateur expiré) : on retombe sur le téléchargement classique
+          }
+        }
+      }
+      if (!shared) {
+        const url = URL.createObjectURL(blob);
+        const downloadAnchor = document.createElement('a');
+        downloadAnchor.href = url;
+        downloadAnchor.download = fileName;
+        document.body.appendChild(downloadAnchor);
+        downloadAnchor.click();
+        downloadAnchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      }
 
       setJsonSuccess(tr(lang, "Fichier de sauvegarde exporté avec succès !", "Backup file exported successfully!"));
       setJsonError(null);
@@ -18906,9 +18927,9 @@ if (!isHavenBackup(parsed)) {
                       <input
                         id="json-file-input"
                         type="file"
-                        accept="application/json"
+                        accept=".json,application/json,text/plain"
                         onChange={handleJSONFileChange}
-                        className="hidden"
+                        className="sr-only"
                       />
                       <Upload className="w-8 h-8 text-app-muted mb-2.5" />
                       <div className="text-xs font-bold text-app-text">
