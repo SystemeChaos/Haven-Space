@@ -34,7 +34,7 @@
 ### 📅 Planning (Bullet Journal)
 - Planning façon Bullet Journal : vues journalière, hebdomadaire et mensuelle
 - **Matrice d'Eisenhower** pour prioriser les tâches
-- Rappels programmés par entrée (délai au choix avant l'heure), avec notification native
+- Rappels programmés par entrée (« à l'heure prévue » ou un délai au choix avant l'heure), avec notification native
 
 ### 🩺 Santé
 - Suivi des traitements, antécédents médicaux et informations d'urgence
@@ -57,7 +57,8 @@ Boîte à outils anti-dissociation, accessible en un clic depuis n'importe où :
   - Hydratation : créneaux fixes tous les jours entre 8h et 22h
   - Réglage « Détails dans les rappels » : un rappel programmé est conservé en clair par le système (hors coffre chiffré) et visible écran verrouillé ; par défaut, le nom du traitement et le texte du planning sont donc masqués si un coffre est activé
   - Android 12+ : autoriser « Alarmes et rappels » pour des rappels à la minute près
-- **Web / PWA** : rappels vérifiés tant que l'app est ouverte (le navigateur ne peut pas programmer de notifications à l'avance)
+- **Web / PWA** : rappels vérifiés tant que l'app est ouverte (le navigateur ne peut pas programmer de notifications à l'avance). Les notifications passent par le service worker, seule méthode acceptée par Chrome sur Android
+- Bouton **« Tester les notifications »** dans les réglages : indique si l'interrupteur est éteint, si la permission est refusée ou si les alarmes exactes sont bloquées. Dans l'app native, il programme une notification de test (pour vérifier qu'elle sonne app fermée), liste les rappels réellement programmés côté Android et explique pourquoi une entrée de planning n'a pas de rappel
 - Cliquer sur une notification ouvre l'app directement sur la section concernée
 
 ### 🔐 Sécurité locale
@@ -70,6 +71,13 @@ Boîte à outils anti-dissociation, accessible en un clic depuis n'importe où :
 - **Chat interne** entre alters du système
 - **Messagerie directe** entre alters (conversations privées)
 - Support du markdown dans les messages (gras, italique, images…)
+
+### 🗂️ Cartes de communication
+- Des phrases prêtes à montrer ou à envoyer quand les mots manquent, rangées par catégories (Communication, Émotions, Crise, Sensoriel, Système) avec un onglet Favoris ; on touche une carte pour l'afficher en grand
+- Cartes de base modifiables (avec retour possible à l'original) et **cartes personnelles** à créer
+- **Cartes par alter** : un bandeau « Qui parle ? » (« Tous » + les alters choisis à la main, avec recherche et auto-suggestion) donne à chaque alter son propre coin de cartes, y compris ses favoris. Une carte peut être destinée à un ou plusieurs alters (champ « Pour qui ? », facultatif) ; sans alter, elle est commune et se trouve sous « Tous ». La croix d'une pastille retire seulement le raccourci : les cartes de l'alter ne sont jamais supprimées
+- Respecte la confidentialité par fiche : un alter verrouillé n'apparaît ni en pastille, ni en suggestion. La carte d'un alter supprimé redevient commune
+- Incluses dans la sauvegarde JSON, l'import et le point de restauration
 
 ### ⚓ Ancrage
 - **Vérification de réalité** : heure et date en direct, champ "Où suis-je ?" (volontairement non sauvegardé), accès rapide au programme du jour
@@ -85,7 +93,10 @@ Boîte à outils anti-dissociation, accessible en un clic depuis n'importe où :
 - Plusieurs **thèmes visuels** (dont un thème été, sombre, clair…)
 - Choix de la **police** d'affichage
 - **Langues** : français et anglais, plus **espagnol, allemand et italien en cours de traduction (bêta)** — ce qui n'est pas encore traduit s'affiche en anglais. La langue se choisit sur la première diapositive de la visite guidée (ou dans les Paramètres) et reste mémorisée
-- Export et import des données en JSON (sauvegarde locale)
+- **Installation** : la page À propos explique comment installer l'app sur iPhone/iPad, Android/Samsung et ordinateur
+- Export et import des données en JSON (sauvegarde locale), qui couvre l'ensemble de l'app : fiches et systèmes (planning, matrice d'Eisenhower et mapping de **chaque** système parallèle), journal, santé, portefeuille, Innerworld, cartes de communication, salons de chat, Landing Notes, souvenirs, contacts de confiance, historique de la roue des émotions, Boîte à Choix, séquences de kalimba, préférences d'affichage et de rappels. Le code PIN, les clés du coffre et le token PluralKit ne sont jamais exportés. Le fichier n'est pas chiffré : à ranger en lieu sûr
+  - Le récapitulatif d'export liste le contenu de la sauvegarde ; l'import propose « Écraser » ou « Fusionner » (ajoute ce qui manque sans toucher à l'existant)
+  - **iPhone / iPad** : l'export passe par la feuille de partage (« Enregistrer dans Fichiers »), car Safari ignore les téléchargements classiques
   - À l'import, un aperçu compare le fichier à ton système actuel et avertit s'il contient moins de données (mauvais fichier, vieille sauvegarde) ; « Écraser » ne remplace que les sections présentes dans le fichier et conserve les autres
   - **Point de restauration** : juste avant un import qui remplace tes données, l'app garde une photo complète de ton système (chiffrée si le coffre est activé) ; « Restaurer » annule l'import d'un clic, et l'état d'avant la restauration devient à son tour le point de restauration. Retour arrière automatique si l'import plante en cours de route
 
