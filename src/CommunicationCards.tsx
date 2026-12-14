@@ -164,8 +164,7 @@ const ttsSupported = () =>
 
 // ─── Voix de lecture : féminine, masculine ou neutre ───────────────────────────────────────────────
 // Le navigateur n'indique pas le genre d'une voix : on le devine d'après son nom, sinon on ajuste la hauteur
-// (pitch). Le choix « Neutre » vise une voix entre grave et aiguë (autour de 150 Hz, comme les voix non genrées).
-// Une voix précise de l'appareil peut toujours être choisie à la main.
+// (pitch). Une voix précise de l'appareil peut toujours être choisie à la main.
 
 type VoiceGender = 'female' | 'male' | 'neutral';
 interface VoicePref { gender: VoiceGender; voiceURI?: string }
@@ -173,6 +172,7 @@ const VOICE_KEY = 'hs-comm-voice';
 
 const FEMALE_RE = /am[ée]lie|marie|audrey|aur[ée]lie|julie|hortense|denise|[ée]lo[iï]se|c[ée]line|l[ée]a\b|virginie|brigitte|zira|samantha|karen|susan|aria|jenny|hazel|helena|m[óo]nica|paulina|laura|elvira|hedda|katja|anna\b|petra|amala|elsa|alice|luciana|isabella|female|femme|woman|mujer|frau|donna/i;
 const MALE_RE = /thomas|paul\b|henri|daniel|mathieu|antoine|claude|nicolas|david|mark\b|alex\b|george|james|guy\b|ryan|jorge|pablo|diego|enrique|alvaro|stefan|markus|conrad|killian|hans|luca\b|cosimo|giorgio|male|homme|\bman\b|hombre|mann|uomo/i;
+const NEUTRAL_RE = /neutral|androgyn|non[- ]?binary|nonbinary|enby|neutre/i;
 
 const loadVoicePref = (): VoicePref => {
   try {
@@ -198,8 +198,12 @@ function pickVoice(voices: SpeechSynthesisVoice[], lang: string, pref: VoicePref
   const any = pool[0];
   if (pref.gender === 'male') return mal ? { voice: mal, pitch: 1 } : { voice: fem ?? any, pitch: 0.7 };
   if (pref.gender === 'neutral') {
-    if (mal) return { voice: mal, pitch: 1.3 };
-    if (fem) return { voice: fem, pitch: 0.78 };
+    const neutral = pool.find(v => NEUTRAL_RE.test(v.name));
+    if (neutral) return { voice: neutral, pitch: 1 };
+    const unclassified = pool.find(v => !FEMALE_RE.test(v.name) && !MALE_RE.test(v.name));
+    if (unclassified) return { voice: unclassified, pitch: 1 };
+    if (fem) return { voice: fem, pitch: 0.9 };
+    if (mal) return { voice: mal, pitch: 1.1 };
     return { voice: any, pitch: 0.9 };
   }
   return fem ? { voice: fem, pitch: 1 } : { voice: mal ?? any, pitch: mal ? 1.25 : 1.05 };
