@@ -167,8 +167,10 @@ const ttsSupported = () =>
 // (pitch). Une voix précise de l'appareil peut toujours être choisie à la main.
 
 type VoiceGender = 'female' | 'male' | 'neutral';
-interface VoicePref { gender: VoiceGender; voiceURI?: string }
+interface VoicePref { gender: VoiceGender; voiceURI?: string; neutralPitch?: number }
 const VOICE_KEY = 'hs-comm-voice';
+const MIN_NEUTRAL_PITCH = 0.6;
+const MAX_NEUTRAL_PITCH = 1.6;
 
 const FEMALE_RE = /am[ée]lie|marie|audrey|aur[ée]lie|julie|hortense|denise|[ée]lo[iï]se|c[ée]line|l[ée]a\b|virginie|brigitte|zira|samantha|karen|susan|aria|jenny|hazel|helena|m[óo]nica|paulina|laura|elvira|hedda|katja|anna\b|petra|amala|elsa|alice|luciana|isabella|female|femme|woman|mujer|frau|donna/i;
 const MALE_RE = /thomas|paul\b|henri|daniel|mathieu|antoine|claude|nicolas|david|mark\b|alex\b|george|james|guy\b|ryan|jorge|pablo|diego|enrique|alvaro|stefan|markus|conrad|killian|hans|luca\b|cosimo|giorgio|male|homme|\bman\b|hombre|mann|uomo/i;
@@ -178,7 +180,13 @@ const loadVoicePref = (): VoicePref => {
   try {
     const v = JSON.parse(localStorage.getItem(VOICE_KEY) || '{}');
     if (v.gender === 'female' || v.gender === 'male' || v.gender === 'neutral') {
-      return { gender: v.gender, ...(typeof v.voiceURI === 'string' ? { voiceURI: v.voiceURI } : {}) };
+      return {
+        gender: v.gender,
+        ...(typeof v.voiceURI === 'string' ? { voiceURI: v.voiceURI } : {}),
+        ...(typeof v.neutralPitch === 'number' && Number.isFinite(v.neutralPitch) && v.neutralPitch >= MIN_NEUTRAL_PITCH && v.neutralPitch <= MAX_NEUTRAL_PITCH
+          ? { neutralPitch: v.neutralPitch }
+          : {}),
+      };
     }
   } catch { /* préférence d'affichage : valeur par défaut */ }
   return { gender: 'female' };
@@ -305,7 +313,7 @@ function ShowMode({ cards, index, setIndex, lang, onClose }: {
     u.rate = pref.gender === 'female' ? 1 : pref.gender === 'neutral' ? 0.9 : 0.98;
     const { voice, pitch } = pickVoice(synth.getVoices(), lang, pref);
     if (voice) u.voice = voice;
-    u.pitch = pitch;
+    u.pitch = pref.gender === 'neutral' && pref.neutralPitch !== undefined ? pref.neutralPitch : pitch;
     u.onend = () => setSpeaking(false);
     u.onerror = (e) => {
       if (e.error === 'interrupted' || e.error === 'canceled') return; // remplacée par une autre lecture
@@ -329,6 +337,7 @@ function ShowMode({ cards, index, setIndex, lang, onClose }: {
     if (ttsSupported()) startSpeaking(next);
   };
   const langVoices = voices.filter(v => voiceMatchesLang(v, lang));
+  const neutralPitch = voicePref.neutralPitch ?? pickVoice(langVoices, lang, { gender: 'neutral' }).pitch;
   const voiceOptions: [VoiceGender, string][] = [
     ['female', tr(lang, 'Féminine', 'Feminine')],
     ['male', tr(lang, 'Masculine', 'Masculine')],
@@ -369,7 +378,7 @@ function ShowMode({ cards, index, setIndex, lang, onClose }: {
             {voiceOptions.map(([g, label]) => {
               const on = voicePref.gender === g && !voicePref.voiceURI;
               return (
-                <button key={g} type="button" aria-pressed={on} onClick={() => chooseVoice({ gender: g })}
+                <button key={g} type="button" aria-pressed={on} onClick={() => chooseVoice({ gender: g, neutralPitch: voicePref.neutralPitch })}
                   className={`px-4 min-h-[44px] rounded-full border text-xs font-black tracking-wide active:scale-95 transition-transform ${on ? 'bg-app-accent text-white border-transparent' : 'bg-app-card text-app-text border-app-border'}`}>
                   {label}
                 </button>
@@ -380,12 +389,51 @@ function ShowMode({ cards, index, setIndex, lang, onClose }: {
             <select
               aria-label={tr(lang, 'Voix de l’appareil', 'Device voice')}
               value={voicePref.voiceURI ?? ''}
-              onChange={e => chooseVoice(e.target.value ? { gender: voicePref.gender, voiceURI: e.target.value } : { gender: voicePref.gender })}
+              onChange={e => chooseVoice(e.target.value ? { gender: voicePref.gender, voiceURI: e.target.value, neutralPitch: voicePref.neutralPitch } : { gender: voicePref.gender, neutralPitch: voicePref.neutralPitch })}
               className="max-w-full min-h-[44px] px-3 rounded-xl border border-app-border bg-app-card text-app-text text-xs font-bold"
             >
               <option value="">{tr(lang, 'Voix automatique', 'Automatic voice')}</option>
               {langVoices.map(v => <option key={v.voiceURI} value={v.voiceURI}>{v.name}</option>)}
             </select>
+          )}
+          {voicePref.gender === 'neutral' && (
+            <div className="w-full max-w-sm space-y-1">
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="neutral-voice-pitch" className="text-xs font-bold text-app-muted">
+                  {tr(lang, 'Hauteur de la voix neutre', 'Neutral voice pitch')}
+                  <span className="ml-2 tabular-nums">{neutralPitch.toFixed(2)}</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => chooseVoice({ gender: 'neutral' })}
+                  className="text-xs font-bold text-app-accent underline underline-offset-2"
+                >
+                  {tr(lang, 'Réinitialiser', 'Reset')}
+                </button>
+              </div>
+              <input
+                id="neutral-voice-pitch"
+                type="range"
+                min={MIN_NEUTRAL_PITCH}
+                max={MAX_NEUTRAL_PITCH}
+                step="0.01"
+                value={neutralPitch}
+                onChange={e => {
+                  const next = { ...voicePref, gender: 'neutral' as const, neutralPitch: Number(e.target.value) };
+                  setVoicePref(next);
+                  saveVoicePref(next);
+                }}
+                aria-label={tr(lang, 'Hauteur de la voix neutre', 'Neutral voice pitch')}
+                className="w-full accent-app-accent"
+              />
+              <div className="flex justify-between text-[10px] text-app-muted">
+                <span>{tr(lang, 'Plus grave', 'Lower')}</span>
+                <span>{tr(lang, 'Plus aiguë', 'Higher')}</span>
+              </div>
+              <p className="text-[10px] text-app-muted text-center">
+                {tr(lang, 'Appuie sur « Lire » pour tester le réglage.', 'Tap “Read” to test this setting.')}
+              </p>
+            </div>
           )}
         </div>
       )}
