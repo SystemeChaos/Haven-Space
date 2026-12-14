@@ -200,11 +200,11 @@ function pickVoice(voices: SpeechSynthesisVoice[], lang: string, pref: VoicePref
   if (pref.gender === 'neutral') {
     const neutral = pool.find(v => NEUTRAL_RE.test(v.name));
     if (neutral) return { voice: neutral, pitch: 1 };
+    if (mal) return { voice: mal, pitch: 1.4 };
     const unclassified = pool.find(v => !FEMALE_RE.test(v.name) && !MALE_RE.test(v.name));
-    if (unclassified) return { voice: unclassified, pitch: 0.8 };
-    if (fem) return { voice: fem, pitch: 0.8 };
-    if (mal) return { voice: mal, pitch: 1.1 };
-    return { voice: any, pitch: 0.8 };
+    if (unclassified) return { voice: unclassified, pitch: 0.75 };
+    if (fem) return { voice: fem, pitch: 0.75 };
+    return { voice: any, pitch: 0.75 };
   }
   return fem ? { voice: fem, pitch: 1 } : { voice: mal ?? any, pitch: mal ? 1.25 : 1.05 };
 }
@@ -302,7 +302,7 @@ function ShowMode({ cards, index, setIndex, lang, onClose }: {
     synth.cancel();
     const u = new SpeechSynthesisUtterance(card.text);
     u.lang = localeOf(lang);
-    u.rate = 0.9;
+    u.rate = pref.gender === 'female' ? 1 : 0.9;
     const { voice, pitch } = pickVoice(synth.getVoices(), lang, pref);
     if (voice) u.voice = voice;
     u.pitch = pitch;
