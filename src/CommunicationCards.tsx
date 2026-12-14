@@ -200,7 +200,7 @@ function pickVoice(voices: SpeechSynthesisVoice[], lang: string, pref: VoicePref
   if (pref.gender === 'neutral') {
     const neutral = pool.find(v => NEUTRAL_RE.test(v.name));
     if (neutral) return { voice: neutral, pitch: 1 };
-    if (mal) return { voice: mal, pitch: 1.4 };
+    if (mal) return { voice: mal, pitch: 1.6 };
     const unclassified = pool.find(v => !FEMALE_RE.test(v.name) && !MALE_RE.test(v.name));
     if (unclassified) return { voice: unclassified, pitch: 0.75 };
     if (fem) return { voice: fem, pitch: 0.75 };
