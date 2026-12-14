@@ -171,8 +171,10 @@ interface VoicePref { gender: VoiceGender; voiceURI?: string; neutralPitch?: num
 const VOICE_KEY = 'hs-comm-voice';
 const MIN_NEUTRAL_PITCH = 0.01;
 const MAX_NEUTRAL_PITCH = 0.3;
-const isValidNeutralPitch = (pitch: unknown): pitch is number =>
-  typeof pitch === 'number' && Number.isFinite(pitch) && pitch >= MIN_NEUTRAL_PITCH && pitch <= MAX_NEUTRAL_PITCH;
+const normalizeNeutralPitch = (pitch: unknown): number | undefined =>
+  typeof pitch === 'number' && Number.isFinite(pitch)
+    ? Math.max(MIN_NEUTRAL_PITCH, Math.min(MAX_NEUTRAL_PITCH, pitch))
+    : undefined;
 
 const FEMALE_RE = /am[ée]lie|marie|audrey|aur[ée]lie|julie|hortense|denise|[ée]lo[iï]se|c[ée]line|l[ée]a\b|virginie|brigitte|zira|samantha|karen|susan|aria|jenny|hazel|helena|m[óo]nica|paulina|laura|elvira|hedda|katja|anna\b|petra|amala|elsa|alice|luciana|isabella|female|femme|woman|mujer|frau|donna/i;
 const MALE_RE = /thomas|paul\b|henri|daniel|mathieu|antoine|claude|nicolas|david|mark\b|alex\b|george|james|guy\b|ryan|jorge|pablo|diego|enrique|alvaro|stefan|markus|conrad|killian|hans|luca\b|cosimo|giorgio|male|homme|\bman\b|hombre|mann|uomo/i;
@@ -187,14 +189,16 @@ const loadVoicePref = (): VoicePref => {
       const neutralPitchByAlter: Record<string, number> = {};
       if (v.neutralPitchByAlter && typeof v.neutralPitchByAlter === 'object' && !Array.isArray(v.neutralPitchByAlter)) {
         for (const [id, pitch] of Object.entries(v.neutralPitchByAlter)) {
-          if (isValidNeutralPitch(pitch)) neutralPitchByAlter[id] = pitch;
+          const normalized = normalizeNeutralPitch(pitch);
+          if (normalized !== undefined) neutralPitchByAlter[id] = normalized;
         }
       }
+      const neutralPitch = normalizeNeutralPitch(v.neutralPitch);
       return {
         gender: v.gender,
         ...(typeof v.voiceURI === 'string' ? { voiceURI: v.voiceURI } : {}),
-        ...(isValidNeutralPitch(v.neutralPitch)
-          ? { neutralPitch: v.neutralPitch }
+        ...(neutralPitch !== undefined
+          ? { neutralPitch }
           : {}),
         ...(Object.keys(neutralPitchByAlter).length ? { neutralPitchByAlter } : {}),
       };
