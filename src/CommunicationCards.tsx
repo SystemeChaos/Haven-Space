@@ -169,7 +169,7 @@ const ttsSupported = () =>
 type VoiceGender = 'female' | 'male' | 'neutral';
 interface VoicePref { gender: VoiceGender; voiceURI?: string; neutralPitch?: number; neutralPitchByAlter?: Record<string, number> }
 const VOICE_KEY = 'hs-comm-voice';
-const MIN_NEUTRAL_PITCH = 0.1;
+const MIN_NEUTRAL_PITCH = 0.05;
 const MAX_NEUTRAL_PITCH = 1.6;
 const isValidNeutralPitch = (pitch: unknown): pitch is number =>
   typeof pitch === 'number' && Number.isFinite(pitch) && pitch >= MIN_NEUTRAL_PITCH && pitch <= MAX_NEUTRAL_PITCH;
