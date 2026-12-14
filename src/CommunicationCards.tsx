@@ -162,6 +162,63 @@ export async function saveCommCards(data: CommCardsData, dek: CryptoKey | null, 
 const ttsSupported = () =>
   typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
 
+// ─── Voix de lecture : féminine, masculine ou neutre ───────────────────────────────────────────────
+// Le navigateur n'indique pas le genre d'une voix : on le devine d'après son nom, sinon on ajuste la hauteur
+// (pitch). Le choix « Neutre » vise une voix entre grave et aiguë (autour de 150 Hz, comme les voix non genrées).
+// Une voix précise de l'appareil peut toujours être choisie à la main.
+
+type VoiceGender = 'female' | 'male' | 'neutral';
+interface VoicePref { gender: VoiceGender; voiceURI?: string }
+const VOICE_KEY = 'hs-comm-voice';
+
+const FEMALE_RE = /am[ée]lie|marie|audrey|aur[ée]lie|julie|hortense|denise|[ée]lo[iï]se|c[ée]line|l[ée]a\b|virginie|brigitte|zira|samantha|karen|susan|aria|jenny|hazel|helena|m[óo]nica|paulina|laura|elvira|hedda|katja|anna\b|petra|amala|elsa|alice|luciana|isabella|female|femme|woman|mujer|frau|donna/i;
+const MALE_RE = /thomas|paul\b|henri|daniel|mathieu|antoine|claude|nicolas|david|mark\b|alex\b|george|james|guy\b|ryan|jorge|pablo|diego|enrique|alvaro|stefan|markus|conrad|killian|hans|luca\b|cosimo|giorgio|male|homme|\bman\b|hombre|mann|uomo/i;
+
+const loadVoicePref = (): VoicePref => {
+  try {
+    const v = JSON.parse(localStorage.getItem(VOICE_KEY) || '{}');
+    if (v.gender === 'female' || v.gender === 'male' || v.gender === 'neutral') {
+      return { gender: v.gender, ...(typeof v.voiceURI === 'string' ? { voiceURI: v.voiceURI } : {}) };
+    }
+  } catch { /* préférence d'affichage : valeur par défaut */ }
+  return { gender: 'female' };
+};
+const saveVoicePref = (p: VoicePref) => { try { localStorage.setItem(VOICE_KEY, JSON.stringify(p)); } catch { /* ignoré */ } };
+
+const voiceMatchesLang = (v: SpeechSynthesisVoice, lang: string) => v.lang.toLowerCase().replace('_', '-').startsWith(lang);
+
+function pickVoice(voices: SpeechSynthesisVoice[], lang: string, pref: VoicePref): { voice?: SpeechSynthesisVoice; pitch: number } {
+  const pool = voices.filter(v => voiceMatchesLang(v, lang));
+  if (pref.voiceURI) {
+    const exact = pool.find(v => v.voiceURI === pref.voiceURI);
+    if (exact) return { voice: exact, pitch: 1 };
+  }
+  const fem = pool.find(v => FEMALE_RE.test(v.name));
+  const mal = pool.find(v => !FEMALE_RE.test(v.name) && MALE_RE.test(v.name));
+  const any = pool[0];
+  if (pref.gender === 'male') return mal ? { voice: mal, pitch: 1 } : { voice: fem ?? any, pitch: 0.7 };
+  if (pref.gender === 'neutral') {
+    if (mal) return { voice: mal, pitch: 1.3 };
+    if (fem) return { voice: fem, pitch: 0.78 };
+    return { voice: any, pitch: 0.9 };
+  }
+  return fem ? { voice: fem, pitch: 1 } : { voice: mal ?? any, pitch: mal ? 1.25 : 1.05 };
+}
+
+/** Liste des voix de l'appareil (elles se chargent parfois après l'ouverture de la page). */
+function useVoices(): SpeechSynthesisVoice[] {
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => (ttsSupported() ? window.speechSynthesis.getVoices() : []));
+  useEffect(() => {
+    if (!ttsSupported()) return;
+    const synth = window.speechSynthesis;
+    const update = () => setVoices(synth.getVoices());
+    update();
+    synth.addEventListener('voiceschanged', update);
+    return () => synth.removeEventListener('voiceschanged', update);
+  }, []);
+  return voices;
+}
+
 async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
@@ -203,6 +260,8 @@ function ShowMode({ cards, index, setIndex, lang, onClose }: {
 }) {
   const card = cards[index];
   const [speaking, setSpeaking] = useState(false);
+  const voices = useVoices();
+  const [voicePref, setVoicePref] = useState<VoicePref>(loadVoicePref);
   const [feedback, setFeedback] = useState<string | null>(null);
   const canShare = typeof navigator !== 'undefined' && typeof (navigator as any).share === 'function';
 
@@ -234,21 +293,43 @@ function ShowMode({ cards, index, setIndex, lang, onClose }: {
 
   const flash = (msg: string) => { setFeedback(msg); setTimeout(() => setFeedback(null), 1600); };
 
-  const speak = () => {
-    if (!ttsSupported()) return;
+  const startSpeaking = (pref: VoicePref) => {
     const synth = window.speechSynthesis;
-    if (speaking) { synth.cancel(); setSpeaking(false); return; }
     synth.cancel();
     const u = new SpeechSynthesisUtterance(card.text);
     u.lang = localeOf(lang);
     u.rate = 0.9;
-    const voice = synth.getVoices().find(v => v.lang.toLowerCase().replace('_', '-').startsWith(lang));
+    const { voice, pitch } = pickVoice(synth.getVoices(), lang, pref);
     if (voice) u.voice = voice;
+    u.pitch = pitch;
     u.onend = () => setSpeaking(false);
-    u.onerror = () => { setSpeaking(false); flash(tr(lang, 'Lecture indisponible sur cet appareil', 'Reading aloud is not available on this device')); };
+    u.onerror = (e) => {
+      if (e.error === 'interrupted' || e.error === 'canceled') return; // remplacée par une autre lecture
+      setSpeaking(false);
+      flash(tr(lang, 'Lecture indisponible sur cet appareil', 'Reading aloud is not available on this device'));
+    };
     setSpeaking(true);
     synth.speak(u);
   };
+
+  const speak = () => {
+    if (!ttsSupported()) return;
+    if (speaking) { window.speechSynthesis.cancel(); setSpeaking(false); return; }
+    startSpeaking(voicePref);
+  };
+
+  // Changer de voix la fait entendre tout de suite sur la carte affichée.
+  const chooseVoice = (next: VoicePref) => {
+    setVoicePref(next);
+    saveVoicePref(next);
+    if (ttsSupported()) startSpeaking(next);
+  };
+  const langVoices = voices.filter(v => voiceMatchesLang(v, lang));
+  const voiceOptions: [VoiceGender, string][] = [
+    ['female', tr(lang, 'Féminine', 'Feminine')],
+    ['male', tr(lang, 'Masculine', 'Masculine')],
+    ['neutral', tr(lang, 'Neutre', 'Neutral')],
+  ];
 
   const copy = async () => {
     flash((await copyText(card.text)) ? (tr(lang, 'Copié', 'Copied')) : (tr(lang, 'Copie impossible', "Couldn't copy")));
@@ -277,6 +358,33 @@ function ShowMode({ cards, index, setIndex, lang, onClose }: {
       </div>
 
       <div className="h-6 text-center text-sm font-bold text-app-muted shrink-0" aria-live="polite">{feedback}</div>
+
+      {ttsSupported() && (
+        <div className="shrink-0 px-4 pt-1 pb-2 flex flex-col items-center gap-2">
+          <div role="group" aria-label={tr(lang, 'Voix de lecture', 'Reading voice')} className="flex flex-wrap justify-center gap-2">
+            {voiceOptions.map(([g, label]) => {
+              const on = voicePref.gender === g && !voicePref.voiceURI;
+              return (
+                <button key={g} type="button" aria-pressed={on} onClick={() => chooseVoice({ gender: g })}
+                  className={`px-4 min-h-[44px] rounded-full border text-xs font-black tracking-wide active:scale-95 transition-transform ${on ? 'bg-app-accent text-white border-transparent' : 'bg-app-card text-app-text border-app-border'}`}>
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          {langVoices.length > 1 && (
+            <select
+              aria-label={tr(lang, 'Voix de l’appareil', 'Device voice')}
+              value={voicePref.voiceURI ?? ''}
+              onChange={e => chooseVoice(e.target.value ? { gender: voicePref.gender, voiceURI: e.target.value } : { gender: voicePref.gender })}
+              className="max-w-full min-h-[44px] px-3 rounded-xl border border-app-border bg-app-card text-app-text text-xs font-bold"
+            >
+              <option value="">{tr(lang, 'Voix automatique', 'Automatic voice')}</option>
+              {langVoices.map(v => <option key={v.voiceURI} value={v.voiceURI}>{v.name}</option>)}
+            </select>
+          )}
+        </div>
+      )}
 
       <div className="shrink-0 px-4 pb-6 pt-2 flex items-center justify-center gap-2 flex-wrap">
         <button type="button" className={roundBtn} onClick={() => setIndex(index - 1)} disabled={index === 0} aria-label={tr(lang, 'Carte précédente', 'Previous card')}>
