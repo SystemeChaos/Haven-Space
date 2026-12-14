@@ -169,14 +169,16 @@ const ttsSupported = () =>
 type VoiceGender = 'female' | 'male' | 'neutral';
 interface VoicePref { gender: VoiceGender; voiceURI?: string; neutralPitch?: number; neutralPitchByAlter?: Record<string, number> }
 const VOICE_KEY = 'hs-comm-voice';
-const MIN_NEUTRAL_PITCH = 0.05;
-const MAX_NEUTRAL_PITCH = 1.6;
+const MIN_NEUTRAL_PITCH = 0.01;
+const MAX_NEUTRAL_PITCH = 0.3;
 const isValidNeutralPitch = (pitch: unknown): pitch is number =>
   typeof pitch === 'number' && Number.isFinite(pitch) && pitch >= MIN_NEUTRAL_PITCH && pitch <= MAX_NEUTRAL_PITCH;
 
 const FEMALE_RE = /am[ée]lie|marie|audrey|aur[ée]lie|julie|hortense|denise|[ée]lo[iï]se|c[ée]line|l[ée]a\b|virginie|brigitte|zira|samantha|karen|susan|aria|jenny|hazel|helena|m[óo]nica|paulina|laura|elvira|hedda|katja|anna\b|petra|amala|elsa|alice|luciana|isabella|female|femme|woman|mujer|frau|donna/i;
 const MALE_RE = /thomas|paul\b|henri|daniel|mathieu|antoine|claude|nicolas|david|mark\b|alex\b|george|james|guy\b|ryan|jorge|pablo|diego|enrique|alvaro|stefan|markus|conrad|killian|hans|luca\b|cosimo|giorgio|male|homme|\bman\b|hombre|mann|uomo/i;
 const NEUTRAL_RE = /neutral|androgyn|non[- ]?binary|nonbinary|enby|neutre/i;
+const EXCLUDED_VOICE_RE = /google|microsoft/i;
+const isExcludedVoice = (voice: SpeechSynthesisVoice) => EXCLUDED_VOICE_RE.test(`${voice.name} ${voice.voiceURI}`);
 
 const loadVoicePref = (): VoicePref => {
   try {
@@ -205,10 +207,10 @@ const saveVoicePref = (p: VoicePref) => { try { localStorage.setItem(VOICE_KEY, 
 const voiceMatchesLang = (v: SpeechSynthesisVoice, lang: string) => v.lang.toLowerCase().replace('_', '-').startsWith(lang);
 
 function pickVoice(voices: SpeechSynthesisVoice[], lang: string, pref: VoicePref): { voice?: SpeechSynthesisVoice; pitch: number } {
-  const pool = voices.filter(v => voiceMatchesLang(v, lang));
+  const pool = voices.filter(v => voiceMatchesLang(v, lang) && !isExcludedVoice(v));
   if (pref.voiceURI) {
     const exact = pool.find(v => v.voiceURI === pref.voiceURI);
-    if (exact) return { voice: exact, pitch: 1 };
+    if (exact) return { voice: exact, pitch: pref.gender === 'neutral' ? 0.3 : 1 };
   }
   const fem = pool.find(v => FEMALE_RE.test(v.name));
   const mal = pool.find(v => !FEMALE_RE.test(v.name) && MALE_RE.test(v.name));
@@ -216,12 +218,12 @@ function pickVoice(voices: SpeechSynthesisVoice[], lang: string, pref: VoicePref
   if (pref.gender === 'male') return mal ? { voice: mal, pitch: 1 } : { voice: fem ?? any, pitch: 0.7 };
   if (pref.gender === 'neutral') {
     const neutral = pool.find(v => NEUTRAL_RE.test(v.name));
-    if (neutral) return { voice: neutral, pitch: 1 };
-    if (fem) return { voice: fem, pitch: 0.81 };
+    if (neutral) return { voice: neutral, pitch: 0.3 };
+    if (fem) return { voice: fem, pitch: 0.3 };
     const unclassified = pool.find(v => !FEMALE_RE.test(v.name) && !MALE_RE.test(v.name));
-    if (unclassified) return { voice: unclassified, pitch: 0.81 };
-    if (mal) return { voice: mal, pitch: 1.6 };
-    return { voice: any, pitch: 0.81 };
+    if (unclassified) return { voice: unclassified, pitch: 0.3 };
+    if (mal) return { voice: mal, pitch: 0.3 };
+    return { voice: any, pitch: 0.3 };
   }
   return fem ? { voice: fem, pitch: 1 } : { voice: mal ?? any, pitch: mal ? 1.25 : 1.05 };
 }
@@ -286,6 +288,15 @@ function ShowMode({ cards, index, setIndex, lang, activeAlterId, onClose }: {
   const [feedback, setFeedback] = useState<string | null>(null);
   const canShare = typeof navigator !== 'undefined' && typeof (navigator as any).share === 'function';
 
+  useEffect(() => {
+    if (!voicePref.voiceURI) return;
+    const selected = voices.find(v => v.voiceURI === voicePref.voiceURI);
+    if (!selected || !isExcludedVoice(selected)) return;
+    const next = { ...voicePref, voiceURI: undefined };
+    setVoicePref(next);
+    saveVoicePref(next);
+  }, [voices, voicePref]);
+
   // Garde l'écran allumé tant que la carte est montrée (ignoré si non supporté).
   useEffect(() => {
     let lock: any = null;
@@ -317,11 +328,16 @@ function ShowMode({ cards, index, setIndex, lang, activeAlterId, onClose }: {
   const startSpeaking = (pref: VoicePref) => {
     const synth = window.speechSynthesis;
     synth.cancel();
+    const { voice, pitch } = pickVoice(voices, lang, pref);
+    if (!voice) {
+      setSpeaking(false);
+      flash(tr(lang, 'Aucune voix compatible disponible (Google et Microsoft sont exclus)', 'No compatible voice is available (Google and Microsoft are excluded)'));
+      return;
+    }
     const u = new SpeechSynthesisUtterance(card.text);
     u.lang = localeOf(lang);
     u.rate = pref.gender === 'female' ? 1 : pref.gender === 'neutral' ? 0.9 : 0.98;
-    const { voice, pitch } = pickVoice(synth.getVoices(), lang, pref);
-    if (voice) u.voice = voice;
+    u.voice = voice;
     const alterPitch = activeAlterId ? pref.neutralPitchByAlter?.[activeAlterId] : undefined;
     u.pitch = pref.gender === 'neutral' ? alterPitch ?? pref.neutralPitch ?? pitch : pitch;
     u.onend = () => setSpeaking(false);
@@ -346,7 +362,7 @@ function ShowMode({ cards, index, setIndex, lang, activeAlterId, onClose }: {
     saveVoicePref(next);
     if (ttsSupported()) startSpeaking(next);
   };
-  const langVoices = voices.filter(v => voiceMatchesLang(v, lang));
+  const langVoices = voices.filter(v => voiceMatchesLang(v, lang) && !isExcludedVoice(v));
   const defaultNeutralPitch = pickVoice(langVoices, lang, { gender: 'neutral' }).pitch;
   const neutralPitch = (activeAlterId ? voicePref.neutralPitchByAlter?.[activeAlterId] : undefined)
     ?? voicePref.neutralPitch
