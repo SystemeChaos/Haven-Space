@@ -164,10 +164,10 @@ const ttsSupported = () =>
 
 // ─── Voix de lecture : féminine, masculine ou neutre ───────────────────────────────────────────────
 // Le navigateur n'indique pas le genre d'une voix : on le devine d'après son nom, sinon on ajuste la hauteur
-// (pitch). Une voix précise de l'appareil peut toujours être choisie à la main.
+// (pitch). Le moteur choisit automatiquement parmi les voix fournies par l'appareil.
 
 type VoiceGender = 'female' | 'male' | 'neutral';
-interface VoicePref { gender: VoiceGender; voiceURI?: string; neutralPitch?: number; neutralPitchByAlter?: Record<string, number> }
+interface VoicePref { gender: VoiceGender; neutralPitch?: number; neutralPitchByAlter?: Record<string, number> }
 const VOICE_KEY = 'hs-comm-voice';
 const MIN_NEUTRAL_PITCH = 0.01;
 const MAX_NEUTRAL_PITCH = 0.3;
@@ -179,8 +179,6 @@ const normalizeNeutralPitch = (pitch: unknown): number | undefined =>
 const FEMALE_RE = /am[ée]lie|marie|audrey|aur[ée]lie|julie|hortense|denise|[ée]lo[iï]se|c[ée]line|l[ée]a\b|virginie|brigitte|zira|samantha|karen|susan|aria|jenny|hazel|helena|m[óo]nica|paulina|laura|elvira|hedda|katja|anna\b|petra|amala|elsa|alice|luciana|isabella|female|femme|woman|mujer|frau|donna/i;
 const MALE_RE = /thomas|paul\b|henri|daniel|mathieu|antoine|claude|nicolas|david|mark\b|alex\b|george|james|guy\b|ryan|jorge|pablo|diego|enrique|alvaro|stefan|markus|conrad|killian|hans|luca\b|cosimo|giorgio|male|homme|\bman\b|hombre|mann|uomo/i;
 const NEUTRAL_RE = /neutral|androgyn|non[- ]?binary|nonbinary|enby|neutre/i;
-const EXCLUDED_VOICE_RE = /google|microsoft/i;
-const isExcludedVoice = (voice: SpeechSynthesisVoice) => EXCLUDED_VOICE_RE.test(`${voice.name} ${voice.voiceURI}`);
 
 const loadVoicePref = (): VoicePref => {
   try {
@@ -196,7 +194,6 @@ const loadVoicePref = (): VoicePref => {
       const neutralPitch = normalizeNeutralPitch(v.neutralPitch);
       return {
         gender: v.gender,
-        ...(typeof v.voiceURI === 'string' ? { voiceURI: v.voiceURI } : {}),
         ...(neutralPitch !== undefined
           ? { neutralPitch }
           : {}),
@@ -211,11 +208,7 @@ const saveVoicePref = (p: VoicePref) => { try { localStorage.setItem(VOICE_KEY, 
 const voiceMatchesLang = (v: SpeechSynthesisVoice, lang: string) => v.lang.toLowerCase().replace('_', '-').startsWith(lang);
 
 function pickVoice(voices: SpeechSynthesisVoice[], lang: string, pref: VoicePref): { voice?: SpeechSynthesisVoice; pitch: number } {
-  const pool = voices.filter(v => voiceMatchesLang(v, lang) && !isExcludedVoice(v));
-  if (pref.voiceURI) {
-    const exact = pool.find(v => v.voiceURI === pref.voiceURI);
-    if (exact) return { voice: exact, pitch: pref.gender === 'neutral' ? 0.3 : 1 };
-  }
+  const pool = voices.filter(v => voiceMatchesLang(v, lang));
   const fem = pool.find(v => FEMALE_RE.test(v.name));
   const mal = pool.find(v => !FEMALE_RE.test(v.name) && MALE_RE.test(v.name));
   const any = pool[0];
@@ -292,15 +285,6 @@ function ShowMode({ cards, index, setIndex, lang, activeAlterId, onClose }: {
   const [feedback, setFeedback] = useState<string | null>(null);
   const canShare = typeof navigator !== 'undefined' && typeof (navigator as any).share === 'function';
 
-  useEffect(() => {
-    if (!voicePref.voiceURI) return;
-    const selected = voices.find(v => v.voiceURI === voicePref.voiceURI);
-    if (!selected || !isExcludedVoice(selected)) return;
-    const next = { ...voicePref, voiceURI: undefined };
-    setVoicePref(next);
-    saveVoicePref(next);
-  }, [voices, voicePref]);
-
   // Garde l'écran allumé tant que la carte est montrée (ignoré si non supporté).
   useEffect(() => {
     let lock: any = null;
@@ -332,16 +316,17 @@ function ShowMode({ cards, index, setIndex, lang, activeAlterId, onClose }: {
   const startSpeaking = (pref: VoicePref) => {
     const synth = window.speechSynthesis;
     synth.cancel();
-    const { voice, pitch } = pickVoice(voices, lang, pref);
-    if (!voice) {
+    const availableVoices = voices.length ? voices : synth.getVoices();
+    const { voice, pitch } = pickVoice(availableVoices, lang, pref);
+    if (!voice && availableVoices.length > 0) {
       setSpeaking(false);
-      flash(tr(lang, 'Aucune voix compatible disponible (Google et Microsoft sont exclus)', 'No compatible voice is available (Google and Microsoft are excluded)'));
+      flash(tr(lang, 'Aucune voix disponible pour cette langue sur cet appareil', 'No voice is available for this language on this device'));
       return;
     }
     const u = new SpeechSynthesisUtterance(card.text);
     u.lang = localeOf(lang);
     u.rate = pref.gender === 'female' ? 1 : pref.gender === 'neutral' ? 0.9 : 0.98;
-    u.voice = voice;
+    if (voice) u.voice = voice;
     const alterPitch = activeAlterId ? pref.neutralPitchByAlter?.[activeAlterId] : undefined;
     u.pitch = pref.gender === 'neutral' ? alterPitch ?? pref.neutralPitch ?? pitch : pitch;
     u.onend = () => setSpeaking(false);
@@ -366,7 +351,7 @@ function ShowMode({ cards, index, setIndex, lang, activeAlterId, onClose }: {
     saveVoicePref(next);
     if (ttsSupported()) startSpeaking(next);
   };
-  const langVoices = voices.filter(v => voiceMatchesLang(v, lang) && !isExcludedVoice(v));
+  const langVoices = voices.filter(v => voiceMatchesLang(v, lang));
   const defaultNeutralPitch = pickVoice(langVoices, lang, { gender: 'neutral' }).pitch;
   const neutralPitch = (activeAlterId ? voicePref.neutralPitchByAlter?.[activeAlterId] : undefined)
     ?? voicePref.neutralPitch
@@ -428,26 +413,15 @@ function ShowMode({ cards, index, setIndex, lang, activeAlterId, onClose }: {
         <div className="shrink-0 px-4 pt-1 pb-2 flex flex-col items-center gap-2">
           <div role="group" aria-label={tr(lang, 'Voix de lecture', 'Reading voice')} className="flex flex-wrap justify-center gap-2">
             {voiceOptions.map(([g, label]) => {
-              const on = voicePref.gender === g && !voicePref.voiceURI;
+              const on = voicePref.gender === g;
               return (
-                <button key={g} type="button" aria-pressed={on} onClick={() => chooseVoice({ ...voicePref, gender: g, voiceURI: undefined })}
+                <button key={g} type="button" aria-pressed={on} onClick={() => chooseVoice({ ...voicePref, gender: g })}
                   className={`px-4 min-h-[44px] rounded-full border text-xs font-black tracking-wide active:scale-95 transition-transform ${on ? 'bg-app-accent text-white border-transparent' : 'bg-app-card text-app-text border-app-border'}`}>
                   {label}
                 </button>
               );
             })}
           </div>
-          {langVoices.length > 1 && (
-            <select
-              aria-label={tr(lang, 'Voix de l’appareil', 'Device voice')}
-              value={voicePref.voiceURI ?? ''}
-              onChange={e => chooseVoice({ ...voicePref, voiceURI: e.target.value || undefined })}
-              className="max-w-full min-h-[44px] px-3 rounded-xl border border-app-border bg-app-card text-app-text text-xs font-bold"
-            >
-              <option value="">{tr(lang, 'Voix automatique', 'Automatic voice')}</option>
-              {langVoices.map(v => <option key={v.voiceURI} value={v.voiceURI}>{v.name}</option>)}
-            </select>
-          )}
           {voicePref.gender === 'neutral' && (
             <div className="w-full max-w-sm space-y-1">
               <div className="flex items-center justify-between gap-3">
