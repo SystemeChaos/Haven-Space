@@ -21,7 +21,9 @@ export function isCurrentFront(
   endTs: number | undefined,
   now: number,
 ): boolean {
-  const isLatest = !existingLogs.some(l => l.timestamp > startTs);
+  // Un switch daté dans le FUTUR (faute de date/heure à la saisie) ne doit pas bloquer tous les suivants :
+  // sinon plus aucun nouveau switch ne devient « le front actuel » et l'accueil reste vide.
+  const isLatest = !existingLogs.some(l => l.timestamp > startTs && l.timestamp <= now);
   return isLatest && (endTs === undefined || endTs > now);
 }
 
