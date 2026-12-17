@@ -9,11 +9,10 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   Plus, X, ChevronLeft, ChevronRight, Trash2, Pencil, Check, Users,
-  Lightbulb, Cake, ArrowDown, ArrowLeftRight, Info, Calendar as CalendarIcon, Bell,
+  Lightbulb, Cake, ArrowDown, ArrowLeftRight, Info, Calendar as CalendarIcon,
 } from 'lucide-react';
 import { SavedAlter } from './types';
 import { readMaybeEncrypted, writeMaybeEncrypted, migrateKeyIfNeeded } from './vaultStorage';
-import { notifyRemindersDirty, isNativeApp } from './nativeReminders';
 import { tr, type Lang, trf, weekdayNamesOf, monthNamesOf } from './i18n';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -34,7 +33,7 @@ export interface PlanningEntry {
   projectColor?: string;
   topicLabel?: string;
   topicColor?: string;
-  reminderMinutes?: number; // délai de rappel avant l'entrée, en minutes (nécessite une heure définie)
+  reminderMinutes?: number; // ancien champ (rappels supprimés) : conservé pour que les anciennes sauvegardes restent lisibles
   createdAt: number;
 }
 
@@ -81,9 +80,6 @@ export async function loadPlanning(systemId: string = 'main', dek: CryptoKey | n
 export async function savePlanning(data: PlanningEntry[], systemId: string = 'main', dek: CryptoKey | null = null, hasVaultActive: boolean = false): Promise<void> {
   const key = systemId === 'main' ? STORAGE_KEY : `${STORAGE_KEY}_${systemId}`;
   await writeMaybeEncrypted(key, data, dek, hasVaultActive);
-  // Les rappels natifs (app Android) sont programmés à l'avance : on les resynchronise dès que le
-  // planning est écrit, y compris pour les sauvegardes qui ne passent pas par cette page (import JSON).
-  notifyRemindersDirty();
 }
 
 // ─── Config des clés BuJo ───────────────────────────────────────────────────
@@ -104,17 +100,6 @@ const BUJO_CONFIG: Record<BuJoType, { label: string; labelEn: string; color: str
 
 const BUJO_ORDER: BuJoType[] = ['task', 'event', 'appointment', 'note', 'important', 'urgent', 'idea', 'birthday', 'done', 'postponed', 'inProgress'];
 
-const REMINDER_OPTIONS: { value: number; label: string; labelEn: string }[] = [
-  { value: 0, label: 'À l\'heure prévue', labelEn: 'At the scheduled time' },
-  { value: 5, label: '5 minutes avant', labelEn: '5 minutes before' },
-  { value: 15, label: '15 minutes avant', labelEn: '15 minutes before' },
-  { value: 30, label: '30 minutes avant', labelEn: '30 minutes before' },
-  { value: 60, label: '1 heure avant', labelEn: '1 hour before' },
-  { value: 180, label: '3 heures avant', labelEn: '3 hours before' },
-  { value: 1440, label: '1 jour avant', labelEn: '1 day before' },
-];
-
-export const REMINDED_STORAGE_KEY = 'heaven_space_planning_reminded';
 
 // Petite puce visuelle par type — mélange de formes CSS simples (fidèles au BuJo papier)
 // et d'icônes lucide pour les symboles plus figuratifs.
@@ -183,12 +168,11 @@ interface PlanningPageProps {
   savedAlters: SavedAlter[];
   lang: Lang;
   activeSystemId?: string;
-  onRequestNotifPermission?: () => Promise<boolean>;
   dek?: CryptoKey | null;
   vaultActive?: boolean;
 }
 
-export default function PlanningPage({ savedAlters, lang, activeSystemId = 'main', onRequestNotifPermission, dek = null, vaultActive = false }: PlanningPageProps) {
+export default function PlanningPage({ savedAlters, lang, activeSystemId = 'main', dek = null, vaultActive = false }: PlanningPageProps) {
   const [entries, setEntries] = useState<PlanningEntry[]>([]);
   const [eisenhowerTasks, setEisenhowerTasks] = useState<EisenhowerTask[]>([]);
 
@@ -236,11 +220,7 @@ export default function PlanningPage({ savedAlters, lang, activeSystemId = 'main
   const [formProjectColor, setFormProjectColor] = useState('#A78BFA');
   const [formTopicLabel, setFormTopicLabel] = useState('');
   const [formTopicColor, setFormTopicColor] = useState('#60A5FA');
-  const [formReminderMinutes, setFormReminderMinutes] = useState<number | ''>('');
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
-  const [remindedIds, setRemindedIds] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem(REMINDED_STORAGE_KEY) || '[]'); } catch { return []; }
-  });
 
   const persist = (next: PlanningEntry[]) => {
     setEntries(next);
@@ -329,10 +309,6 @@ export default function PlanningPage({ savedAlters, lang, activeSystemId = 'main
     setDeleteEisenhowerConfirmId(null);
   };
 
-  React.useEffect(() => {
-    localStorage.setItem(REMINDED_STORAGE_KEY, JSON.stringify(remindedIds));
-  }, [remindedIds]);
-
   const t = (fr: string, en: string) => tr(lang, fr, en);
   const weekdayNames = lang === 'fr' ? WEEKDAYS_FR : lang === 'en' ? WEEKDAYS_EN : weekdayNamesOf(lang);
   const monthNames = lang === 'fr' ? MONTHS_FR : lang === 'en' ? MONTHS_EN : monthNamesOf(lang);
@@ -360,7 +336,6 @@ export default function PlanningPage({ savedAlters, lang, activeSystemId = 'main
     setFormProjectColor('#A78BFA');
     setFormTopicLabel('');
     setFormTopicColor('#60A5FA');
-    setFormReminderMinutes('');
     setShowEntryForm(true);
   };
 
@@ -377,19 +352,12 @@ export default function PlanningPage({ savedAlters, lang, activeSystemId = 'main
     setFormProjectColor(entry.projectColor || '#A78BFA');
     setFormTopicLabel(entry.topicLabel || '');
     setFormTopicColor(entry.topicColor || '#60A5FA');
-    setFormReminderMinutes(entry.reminderMinutes ?? '');
     setShowEntryForm(true);
   };
 
   const handleSubmitEntry = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formText.trim() || !formDate) return;
-    // Demande la permission de notification dès qu'un rappel est réellement choisi
-    // — passe par App.tsx pour que le toggle "Notifications navigateur" reste synchronisé.
-    if (formReminderMinutes !== '' && formTime && typeof Notification !== 'undefined' && Notification.permission === 'default') {
-      if (onRequestNotifPermission) onRequestNotifPermission();
-      else Notification.requestPermission();
-    }
     if (editingEntryId) {
       persist(entries.map(en => en.id === editingEntryId ? {
         ...en,
@@ -403,9 +371,7 @@ export default function PlanningPage({ savedAlters, lang, activeSystemId = 'main
         projectColor: formProjectLabel.trim() ? formProjectColor : undefined,
         topicLabel: formTopicLabel.trim() || undefined,
         topicColor: formTopicLabel.trim() ? formTopicColor : undefined,
-        reminderMinutes: (formReminderMinutes !== '' && formTime) ? Number(formReminderMinutes) : undefined,
       } : en));
-      setRemindedIds(prev => prev.filter(id => id !== editingEntryId));
     } else {
       const newEntry: PlanningEntry = {
         id: 'pl-' + Math.random().toString(36).slice(2, 10),
@@ -419,7 +385,6 @@ export default function PlanningPage({ savedAlters, lang, activeSystemId = 'main
         projectColor: formProjectLabel.trim() ? formProjectColor : undefined,
         topicLabel: formTopicLabel.trim() || undefined,
         topicColor: formTopicLabel.trim() ? formTopicColor : undefined,
-        reminderMinutes: (formReminderMinutes !== '' && formTime) ? Number(formReminderMinutes) : undefined,
         createdAt: Date.now(),
       };
       persist([...entries, newEntry]);
@@ -859,29 +824,6 @@ export default function PlanningPage({ savedAlters, lang, activeSystemId = 'main
                 />
               </div>
             </div>
-
-            {formTime && (
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-bold uppercase tracking-wider text-app-muted flex items-center gap-1.5">
-                  <Bell className="w-3 h-3" /> {t('Rappel (optionnel)', 'Reminder (optional)')}
-                </label>
-                <select
-                  value={formReminderMinutes}
-                  onChange={e => setFormReminderMinutes(e.target.value === '' ? '' : Number(e.target.value))}
-                  className="w-full bg-app-bg border border-app-border rounded-xl px-3 py-2 text-xs text-app-text focus:outline-none focus:ring-2 focus:ring-app-accent/20"
-                >
-                  <option value="">{t('Aucun rappel', 'No reminder')}</option>
-                  {REMINDER_OPTIONS.map(opt => (
-                    <option key={opt.value} value={opt.value}>{tr(lang, opt.label, opt.labelEn)}</option>
-                  ))}
-                </select>
-                <p className="text-[9px] text-app-muted">
-                  {isNativeApp()
-                    ? t('Le rappel sonne même app fermée (rappel programmé par Android).', 'The reminder rings even when the app is closed (scheduled by Android).')
-                    : t('Une notification s\'affiche si l\'app est ouverte au moment du rappel.', 'A notification appears if the app is open at reminder time.')}
-                </p>
-              </div>
-            )}
 
             {/* Alters assignés */}
             <div className="space-y-1.5">

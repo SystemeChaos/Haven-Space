@@ -10,12 +10,12 @@ import UnknownProfilePage from './UnknownProfilePage';
 import { UnknownProfile, UNKNOWN_PROFILES_KEY, buildAlterFromProfile } from './unknownProfiles';
 import { reconcileRoleOrder, placeAlter, getRoleFamily, FAMILY_ORDER, FAMILY_LABEL, BAND_META, FunctionFamily } from './orgChart';
 import { createVault, unlockWithPin, unlockWithSecurityAnswer, changePin, changeSecurityAnswer, VaultMetadata } from './cryptoEngine';
-import PlanningPage, { loadPlanning, savePlanning, loadEisenhower, saveEisenhower, PlanningEntry, EisenhowerTask, REMINDED_STORAGE_KEY } from './PlanningPage';
+import PlanningPage, { loadPlanning, savePlanning, loadEisenhower, saveEisenhower, PlanningEntry, EisenhowerTask } from './PlanningPage';
 import CommunicationCards from './CommunicationCards';
 import { loadCommCards } from './CommunicationCards';
 import { collectStored, applyStored, mergeList } from './backupExtras';
 import { buildJournalFolders, isAlterLocked, alterFolderKey, folderAlterId } from './journalFolders';
-import { isNativeApp, buildReminders, listPendingReminders, explainPlanning, reminderSignature, syncNativeReminders, cancelAllNativeReminders, getExactAlarmStatus, openExactAlarmSettings, notifyRemindersDirty, REMINDERS_DIRTY_EVENT, ReminderTarget, ExactAlarmStatus } from './nativeReminders';
+import { isNativeApp, cancelAllNativeReminders } from './nativeReminders';
 import SpectrumTool, { SpectrumCriterion } from './components/SpectrumTool';
 import { buildFrontIntervals, formatDuration } from './switchCalendar';
 import React, { useState, useRef, useCallback, useEffect, JSX } from 'react';
@@ -1203,18 +1203,7 @@ export default function App() {
 
   // --- Notifications ---
   const [notifBrowser, setNotifBrowser] = useState<boolean>(() => localStorage.getItem('hs-notif-browser') === 'true');
-  const [notifToast, setNotifToast] = useState<boolean>(() => localStorage.getItem('hs-notif-toast') !== 'false'); // activé par défaut
-  // Rappel d'hydratation façon Plant Nanny : opt-in séparé, s'appuie sur le Jardin de l'Éco-Système
-  const [hydroReminderOn, setHydroReminderOn] = useState<boolean>(() => localStorage.getItem('hs-hydro-reminder-on') === 'true');
-  // Intervalle en minutes (remplace l'ancien réglage en heures uniquement) — reprend l'ancienne valeur si elle existe
-  const [hydroIntervalMinutes, setHydroIntervalMinutes] = useState<number>(() => {
-    const stored = localStorage.getItem('hs-hydro-interval-minutes');
-    if (stored) return Number(stored);
-    const legacyHours = localStorage.getItem('hs-hydro-interval');
-    return legacyHours ? Number(legacyHours) * 60 : 120;
-  });
-  useEffect(() => { localStorage.setItem('hs-hydro-reminder-on', String(hydroReminderOn)); }, [hydroReminderOn]);
-  useEffect(() => { localStorage.setItem('hs-hydro-interval-minutes', String(hydroIntervalMinutes)); }, [hydroIntervalMinutes]);
+  const notifToast = true; // les bulles de switch sont toujours affichées (plus de réglage)
   const [toasts, setToasts] = useState<{ id: string; alterName: string; status: string; avatar?: string }[]>([]);
 
   const addToast = (alterName: string, status: string, avatar?: string) => {
@@ -1252,25 +1241,6 @@ export default function App() {
     return granted;
   };
 
-  const toggleBrowserNotif = async () => {
-    if (!notifBrowser) {
-      const granted = await requestBrowserNotifPermission();
-      if (!granted) return;
-      setNotifBrowser(true);
-      localStorage.setItem('hs-notif-browser', 'true');
-    } else {
-      setNotifBrowser(false);
-      localStorage.setItem('hs-notif-browser', 'false');
-    }
-  };
-
-  const toggleToastNotif = () => {
-    setNotifToast(prev => {
-      localStorage.setItem('hs-notif-toast', String(!prev));
-      return !prev;
-    });
-  };
-
   // Point d'entrée unique pour déclencher une notification, que ce soit sur la PWA (API Notification du
   // navigateur) ou sur l'app Android empaquetée avec Capacitor (notifications locales natives, fiables
   // même app fermée). Centraliser ici évite de dupliquer la logique de bascule dans chaque rappel.
@@ -1281,29 +1251,11 @@ export default function App() {
     const isNative = typeof (window as any).Capacitor !== 'undefined' && (window as any).Capacitor.isNativePlatform?.();
     if (!isNative) return;
     let handle: { remove: () => void } | undefined;
-    const openReminderTarget = (target?: ReminderTarget) => {
-      if (target === 'planning') setCurrentTab('planning');
-      else if (target === 'health') setCurrentTab('health');
-      else if (target === 'hydration') {
-        setCurrentTab('relax');
-        setActiveRelaxTool('eco-system');
-        setEcoBackground('jardin');
-      } else if (target === 'backup') {
-        setCurrentTab('pluralkit');
-        setTimeout(() => {
-          document.getElementById('json-backup-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }, 150);
-      }
-    };
     (async () => {
       try {
         const { LocalNotifications } = await import('@capacitor/local-notifications');
         handle = await LocalNotifications.addListener('localNotificationActionPerformed', (action: any) => {
-          const cb = pendingNotificationClicksRef.current.get(action.notification.id);
-          if (cb) { cb(); return; }
-          // Rappel programmé (Planning, Traitement, Hydratation, Sauvegarde) : la destination est portée par
-          // `extra`, car la mémoire des clics ci-dessus est vide quand l'app a été fermée entre-temps.
-          openReminderTarget(action.notification?.extra?.hsTarget as ReminderTarget | undefined);
+          pendingNotificationClicksRef.current.get(action.notification.id)?.();
         });
       } catch (e) {
         console.warn('[Haven Space] Écoute des clics de notification native impossible :', e);
@@ -1367,37 +1319,28 @@ export default function App() {
     }
   };
 
-  // Bouton « Tester » des réglages : dit précisément pourquoi une notification ne sort pas.
+  // Bouton « Tester les notifications » des réglages : demande l'autorisation (c'est ce qui active les
+  // notifications de messages et le rappel de sauvegarde sur cet appareil), puis envoie une notification.
   const [notifTestMsg, setNotifTestMsg] = useState('');
   const sendTestNotification = async () => {
     const title = '✦ Haven Space';
     const body = tr(lang, 'Test : si tu vois ça, les notifications marchent.', 'Test: if you can read this, notifications work.');
-    const lines: string[] = [];
-    if (!notifBrowser) lines.push(tr(lang, '⚠ L’interrupteur « Notifications navigateur » est désactivé : aucun rappel n’est envoyé tant qu’il l’est.', '⚠ The “Browser notifications” switch is off: no reminder is sent while it is off.'));
-    const granted = await requestBrowserNotifPermission();
+    const granted = await enableBrowserNotifFromChild();
     if (!granted) {
-      setNotifTestMsg([...lines, tr(lang, '✗ Permission refusée : autorise les notifications pour Haven Space dans les réglages du téléphone ou du navigateur.', '✗ Permission denied: allow notifications for Haven Space in your phone or browser settings.')].join('\n'));
+      setNotifTestMsg(tr(lang, '✗ Autorisation refusée : autorise les notifications pour Haven Space dans les réglages du téléphone ou du navigateur.', '✗ Permission denied: allow notifications for Haven Space in your phone or browser settings.'));
       return;
     }
     try {
       if (isNativeApp()) {
         const { LocalNotifications } = await import('@capacitor/local-notifications');
-        await LocalNotifications.schedule({ notifications: [{ id: 700_099_999, title, body, schedule: { at: new Date(Date.now() + 15000), allowWhileIdle: true } }] });
-        lines.push(tr(lang, '✓ Notification programmée dans 15 secondes : ferme l’app ou verrouille l’écran pour vérifier qu’elle sonne app fermée.', '✓ Notification scheduled in 15 seconds: close the app or lock the screen to check it rings while closed.'));
-        lines.push(...(await listPendingReminders(lang)));
-        const systemIds = ['main', ...parallelSystems.map(s => s.id)];
-        const planning = (await Promise.all(systemIds.map(id => loadPlanning(id, dek)))).flat();
-        lines.push(...explainPlanning(planning, Date.now(), lang));
-        const exact = await getExactAlarmStatus();
-        if (exact === 'denied' || exact === 'prompt') lines.push(tr(lang, '⚠ Alarmes exactes non autorisées : les rappels peuvent arriver avec du retard (réglages Android → Alarmes et rappels).', '⚠ Exact alarms not allowed: reminders may be late (Android settings → Alarms & reminders).'));
+        await LocalNotifications.schedule({ notifications: [{ id: Math.floor(Math.random() * 2147483647), title, body, schedule: { at: new Date(Date.now() + 1000), allowWhileIdle: true } }] });
       } else {
         await showWebNotification(title, body, { tag: 'hs-test' });
-        lines.push(tr(lang, '✓ Notification envoyée. Sur le web, les rappels ne partent que si l’app est ouverte ou récemment active.', '✓ Notification sent. On the web, reminders only fire while the app is open or recently active.'));
       }
+      setNotifTestMsg(tr(lang, '✓ Notification envoyée. Les messages privés, ceux du chat et le rappel de sauvegarde arriveront de la même façon, quand l’app est ouverte ou récemment active.', '✓ Notification sent. Private messages, chat messages and the backup reminder will arrive the same way, while the app is open or recently active.'));
     } catch (e) {
-      lines.push(`✗ ${(e as Error)?.message || String(e)}`);
+      setNotifTestMsg(`✗ ${(e as Error)?.message || String(e)}`);
     }
-    setNotifTestMsg(lines.join('\n'));
   };
 
   const fireSwitchNotifications = (alterNames: string[], status: string, avatar?: string) => {
@@ -2321,36 +2264,6 @@ export default function App() {
     }
   }, [dmToast, lastSeenMsgIdByConv]);
 
-  // Vérifie toutes les 30s si un rappel de planning doit se déclencher — au niveau racine de l'app,
-  // pour continuer à fonctionner même quand on n'est pas sur l'onglet Planning. (Web/PWA uniquement.)
-  useEffect(() => {
-    if (isNativeApp()) return; // app native : rappels programmés par le système (voir nativeReminders.ts)
-    const check = async () => {
-      if (!notifBrowser) return;
-      const now = Date.now();
-      const planningEntries = await loadPlanning(activeSystemId, dek);
-      let remindedIds: string[] = [];
-      try { remindedIds = JSON.parse(localStorage.getItem(REMINDED_STORAGE_KEY) || '[]'); } catch { /* ignore */ }
-      let changed = false;
-      planningEntries.forEach(en => {
-        if (!en.time || en.reminderMinutes == null || remindedIds.includes(en.id)) return;
-        const target = new Date(`${en.date}T${en.time}:00`).getTime();
-        const triggerAt = target - en.reminderMinutes * 60000;
-        if (now >= triggerAt && now < target + (en.reminderMinutes === 0 ? 60000 : 0)) {
-          fireLocalNotification(tr(lang, '✦ Rappel de planning', '✦ Planning reminder'), `${en.time} — ${en.text}`, {
-            onClick: () => setCurrentTab('planning'),
-          });
-          remindedIds.push(en.id);
-          changed = true;
-        }
-      });
-      if (changed) localStorage.setItem(REMINDED_STORAGE_KEY, JSON.stringify(remindedIds));
-    };
-    check();
-    const interval = setInterval(check, 30000);
-    return () => clearInterval(interval);
-  }, [activeSystemId, lang, notifBrowser, dek]);
-
   useEffect(() => {
     if (journalDataLoaded) writeMaybeEncrypted('journalEntries', journalEntries, dek, !!vaultMeta);
   }, [journalEntries]);
@@ -2765,7 +2678,7 @@ export default function App() {
         version: 1,
         ...Object.fromEntries(extraLists().map(([k, v]) => [k, v])),
         ...(await collectStored(['main', ...parallelSystems.map((p: any) => p.id)], dek)),
-        preferences: { theme, font, fontScale, customThemeColors, hydroReminderOn, hydroIntervalMinutes, ecoSoundChoice },
+        preferences: { theme, font, fontScale, customThemeColors, ecoSoundChoice },
         exportedAt: Date.now(),
         mainSystemName: mainSystemName || (tr(lang, 'Système Principal', 'Primary System')),
         savedAlters,
@@ -2821,7 +2734,6 @@ export default function App() {
       setPendingBackupFile(null);
       setJsonSuccess(tr(lang, 'Fichier de sauvegarde exporté avec succès !', 'Backup file exported successfully!'));
       localStorage.setItem('hs-last-json-export', String(Date.now()));
-      notifyRemindersDirty();
     } catch (e) {
       if ((e as DOMException)?.name !== 'AbortError') setJsonError(tr(lang, 'Impossible d’ouvrir le partage sur cet appareil.', 'Could not open the share sheet on this device.'));
     }
@@ -2868,7 +2780,6 @@ export default function App() {
       setJsonSuccess(tr(lang, "Fichier de sauvegarde exporté avec succès !", "Backup file exported successfully!"));
       setJsonError(null);
       localStorage.setItem('hs-last-json-export', String(Date.now()));
-      notifyRemindersDirty(); // rappels natifs : le compteur de sauvegarde repart de zéro
     } catch (err: any) {
       setJsonError(trf(lang, `Erreur lors de l'exportation : {0}`, `Export error: {0}`, [err.message]));
       setJsonSuccess(null);
@@ -3022,8 +2933,6 @@ if (!isHavenBackup(parsed)) {
         if (prefs.font !== undefined) setFont(prefs.font);
         if (prefs.fontScale !== undefined) setFontScale(prefs.fontScale);
         if (prefs.customThemeColors !== undefined) setCustomThemeColors(prefs.customThemeColors);
-        if (prefs.hydroReminderOn !== undefined) setHydroReminderOn(prefs.hydroReminderOn);
-        if (prefs.hydroIntervalMinutes !== undefined) setHydroIntervalMinutes(prefs.hydroIntervalMinutes);
         if (prefs.ecoSoundChoice !== undefined) setEcoSoundChoice(prefs.ecoSoundChoice);
         // thème et polices ne sont pas réécrits par un effet : on les enregistre ici
         if (prefs.theme !== undefined) localStorage.setItem('hs-theme', String(prefs.theme));
@@ -4943,86 +4852,10 @@ if (!isHavenBackup(parsed)) {
 
   useEffect(() => { if (healthDataLoaded) writeMaybeEncrypted('hs-health-meds', medications, dek, !!vaultMeta); }, [medications]);
 
-  // Vérifie toutes les 30s si un rappel de traitement doit se déclencher — même logique que le
-  // rappel de planning : réguliers (chaque jour) ou ponctuels (une seule date, une seule fois).
-  const MED_REMINDED_STORAGE_KEY = 'hs-med-reminded';
-  useEffect(() => {
-    if (isNativeApp()) return; // app native : rappels programmés par le système (voir nativeReminders.ts)
-    const check = () => {
-      if (!notifBrowser) return;
-      const now = new Date();
-      const todayStr = now.toISOString().slice(0, 10);
-      let remindedKeys: string[] = [];
-      try { remindedKeys = JSON.parse(localStorage.getItem(MED_REMINDED_STORAGE_KEY) || '[]'); } catch { /* ignore */ }
-      let changed = false;
-      medications.forEach(med => {
-        if (!med.recurring && med.oneTimeDate && med.oneTimeDate !== todayStr) return;
-        med.times.forEach((t, idx) => {
-          const key = med.recurring ? `${med.id}-${idx}-${todayStr}` : `${med.id}-${idx}`;
-          if (remindedKeys.includes(key)) return;
-          const [hh, mm] = t.time.split(':').map(Number);
-          if (Number.isNaN(hh) || Number.isNaN(mm)) return;
-          const target = new Date(now);
-          target.setHours(hh, mm, 0, 0);
-          const diffMs = now.getTime() - target.getTime();
-          if (diffMs >= 0 && diffMs < 60000) {
-            fireLocalNotification(
-              tr(lang, '✦ Rappel de traitement', '✦ Medication reminder'),
-              med.dosage ? `${med.name} — ${med.dosage}` : med.name,
-              { onClick: () => setCurrentTab('health') }
-            );
-            remindedKeys.push(key);
-            changed = true;
-          }
-        });
-      });
-      if (changed) localStorage.setItem(MED_REMINDED_STORAGE_KEY, JSON.stringify(remindedKeys));
-    };
-    check();
-    const medInterval = setInterval(check, 30000);
-    return () => clearInterval(medInterval);
-  }, [medications, lang, notifBrowser]);
-
-  // Rappel d'hydratation : pas de "planning" à respecter, juste un intervalle glissant depuis le dernier
-  // arrosage/verre d'eau. On évite la nuit (8h-22h) et on ne relance pas plus souvent que l'intervalle choisi.
-  const HYDRO_REMINDED_KEY = 'hs-hydro-last-reminded';
-  const HYDRO_WAKE_START_HOUR = 8;
-  const HYDRO_WAKE_END_HOUR = 22;
-  useEffect(() => {
-    if (isNativeApp()) return; // app native : rappels programmés par le système (voir nativeReminders.ts)
-    const check = () => {
-      if (!notifBrowser || !hydroReminderOn) return;
-      const now = new Date();
-      if (now.getHours() < HYDRO_WAKE_START_HOUR || now.getHours() >= HYDRO_WAKE_END_HOUR) return;
-      const intervalMs = Math.max(1, hydroIntervalMinutes) * 60000;
-      const lastWater = Number(localStorage.getItem('hs-last-water-time') || '0');
-      const lastReminded = Number(localStorage.getItem(HYDRO_REMINDED_KEY) || '0');
-      if (now.getTime() - lastWater < intervalMs) return;
-      if (now.getTime() - lastReminded < intervalMs) return;
-      fireLocalNotification(
-        tr(lang, '✦ Rappel d\'hydratation', '✦ Hydration reminder'),
-        tr(lang, "Ton jardin a soif — et toi, tu as bu récemment ? Va arroser une graine 💧", 'Your garden is thirsty — have you had water lately? Go water a seed 💧'),
-        {
-          tag: 'hs-hydro-reminder',
-          onClick: () => {
-            setCurrentTab('relax');
-            setActiveRelaxTool('eco-system');
-            setEcoBackground('jardin');
-          },
-        }
-      );
-      localStorage.setItem(HYDRO_REMINDED_KEY, String(now.getTime()));
-    };
-    check();
-    const hydroInterval = setInterval(check, 30000);
-    return () => clearInterval(hydroInterval);
-  }, [notifBrowser, hydroReminderOn, hydroIntervalMinutes, lang]);
-
   // Rappel de sauvegarde JSON : comme il n'y a ni compte ni cloud, l'export JSON est la seule
   // sauvegarde. On rappelle au plus une fois par jour si ça fait trop longtemps (7 jours).
   const EXPORT_REMINDER_DAYS = 7;
   useEffect(() => {
-    if (isNativeApp()) return; // app native : rappels programmés par le système (voir nativeReminders.ts)
     const check = () => {
       if (!notifBrowser) return;
       if (savedAlters.length === 0) return; // rien à sauvegarder pour l'instant
@@ -5051,81 +4884,12 @@ if (!isHavenBackup(parsed)) {
     return () => clearInterval(exportInterval);
   }, [notifBrowser, savedAlters.length, lang]);
 
-  // --- Rappels programmés nativement (app Android/iOS Capacitor) -----------------------------------------
-  // Planning, Traitement, Hydratation et Sauvegarde sont prévisibles à l'avance : on les confie au système
-  // (AlarmManager), qui les déclenche même app fermée depuis des jours. Les 4 vérifications setInterval
-  // ci-dessus ne servent donc plus que sur le web/PWA. Voir nativeReminders.ts.
-  //
-  // Vie privée : le texte d'un rappel programmé est conservé en clair par le système (hors coffre chiffré)
-  // et s'affiche sur l'écran verrouillé. « Détails » = nom du traitement / texte du planning dans la
-  // notification. Par défaut masqués si un coffre est activé, affichés sinon ; le choix explicite prime.
-  const [notifDetailsPref, setNotifDetailsPref] = useState<boolean | null>(() => {
-    const v = localStorage.getItem('hs-notif-details');
-    return v === null ? null : v === 'true';
-  });
-  const notifDetails = notifDetailsPref ?? !vaultMeta;
-  const toggleNotifDetails = () => {
-    const next = !notifDetails;
-    setNotifDetailsPref(next);
-    localStorage.setItem('hs-notif-details', String(next));
-  };
-  const [exactAlarmStatus, setExactAlarmStatus] = useState<ExactAlarmStatus>('granted');
-  const nativeSyncSigRef = useRef('');
-
+  // Nettoyage unique : d'anciennes versions de l'app Android avaient confié des rappels (planning, traitements,
+  // hydratation, sauvegarde) au système. Sans ceci, Android continuerait de les faire sonner.
   useEffect(() => {
-    if (!isNativeApp()) return;
-    let cancelled = false;
-    const run = async () => {
-      // Coffre verrouillé, ou données pas encore chargées : on ne touche à RIEN. Les rappels déjà programmés
-      // continuent de sonner ; reprogrammer maintenant à partir de données illisibles les effacerait tous.
-      if ((vaultMeta && !dek) || !healthDataLoaded) return;
-      try {
-        if (!notifBrowser) {
-          if (nativeSyncSigRef.current !== 'off') {
-            await cancelAllNativeReminders();
-            nativeSyncSigRef.current = 'off';
-          }
-          return;
-        }
-        // Planning de TOUS les systèmes : sinon changer de système actif désarmerait les rappels des autres.
-        const systemIds = ['main', ...parallelSystems.map(s => s.id)];
-        const planning = (await Promise.all(systemIds.map(id => loadPlanning(id, dek)))).flat();
-        if (cancelled) return;
-        const reminders = buildReminders({
-          lang,
-          showDetails: notifDetails,
-          now: Date.now(),
-          planning,
-          medications,
-          hydration: { on: hydroReminderOn, intervalMinutes: hydroIntervalMinutes },
-          backup: { hasData: savedAlters.length > 0, lastExportMs: Number(localStorage.getItem('hs-last-json-export') || '0') },
-        });
-        const sig = reminderSignature(reminders);
-        if (sig !== nativeSyncSigRef.current) {
-          const res = await syncNativeReminders(reminders, lang);
-          if (res.permission) nativeSyncSigRef.current = sig;
-        }
-        const exact = await getExactAlarmStatus();
-        if (!cancelled) setExactAlarmStatus(exact);
-      } catch (e) {
-        console.warn('[Haven Space] Synchronisation des rappels natifs impossible :', e);
-      }
-    };
-    run();
-    // Resynchronisation immédiate dès que le Planning est sauvegardé (savePlanning émet l'événement) ou
-    // qu'un export JSON est fait, et quand l'app passe en arrière-plan / revient au premier plan.
-    // Le minuteur d'une minute n'est qu'un filet de sécurité.
-    const iv = setInterval(run, 60000);
-    const trigger = () => { run(); };
-    document.addEventListener('visibilitychange', trigger);
-    window.addEventListener(REMINDERS_DIRTY_EVENT, trigger);
-    return () => {
-      cancelled = true;
-      clearInterval(iv);
-      document.removeEventListener('visibilitychange', trigger);
-      window.removeEventListener(REMINDERS_DIRTY_EVENT, trigger);
-    };
-  }, [notifBrowser, notifDetails, medications, healthDataLoaded, hydroReminderOn, hydroIntervalMinutes, savedAlters.length, parallelSystems, vaultMeta, dek, lang]);
+    if (!isNativeApp() || localStorage.getItem('hs-native-reminders-cleaned') === 'true') return;
+    cancelAllNativeReminders().then(ok => { if (ok) localStorage.setItem('hs-native-reminders-cleaned', 'true'); });
+  }, []);
 
   const [healthHistory, setHealthHistory] = useState<HealthHistoryEntry[]>([]);
   useEffect(() => { if (healthDataLoaded) writeMaybeEncrypted('hs-health-history', healthHistory, dek, !!vaultMeta); }, [healthHistory]);
@@ -5604,7 +5368,6 @@ if (!isHavenBackup(parsed)) {
     try { localStorage.setItem(WATER_LOG_KEY, JSON.stringify(log)); } catch { /* ignore */ }
     setWaterCountToday(0);
   };
-  const [ecoJardinSettingsOpen, setEcoJardinSettingsOpen] = useState(false);
 
   // Catalogue d'éléments par thème, organisé en sous-onglets pour ne pas surcharger le menu.
   const ECO_CATALOG: Record<'aquarium' | 'greenhouse' | 'night' | 'jardin', {
@@ -9912,41 +9675,12 @@ if (!isHavenBackup(parsed)) {
                         <span className="block text-[9px] font-black uppercase tracking-widest text-app-muted">
                           {tr(lang, 'Notifications', 'Notifications')}
                         </span>
-                        {/* Toast toggle */}
-                        <button
-                          onClick={toggleToastNotif}
-                          className="flex items-center justify-between gap-3 px-3 py-2 bg-app-bg/50 border border-app-border/10 hover:border-app-accent/30 transition-colors rounded-xl"
-                        >
-                          <span className="text-xs font-bold text-app-text flex-1 min-w-0 text-left">
-                            {tr(lang, "Notifications dans l'app", 'In-app notifications')}
-                          </span>
-                          <div className={`w-8 h-4 rounded-full transition-colors relative flex-shrink-0 ${notifToast ? 'bg-app-accent' : 'bg-app-border'}`}>
-                            <div className={`absolute top-0.5 w-3 h-3 rounded-full bg-white shadow transition-all ${notifToast ? 'left-[18px]' : 'left-0.5'}`} />
-                          </div>
-                        </button>
-                        {/* Browser notif toggle */}
-                        <button
-                          onClick={toggleBrowserNotif}
-                          className="flex items-center justify-between gap-3 px-3 py-2 bg-app-bg/50 border border-app-border/10 hover:border-app-accent/30 transition-colors rounded-xl"
-                        >
-                          <div className="flex flex-col items-start flex-1 min-w-0">
-                            <span className="text-xs font-bold text-app-text text-left">
-                              {tr(lang, 'Notifications navigateur', 'Browser notifications')}
-                            </span>
-                            <span className="text-[10px] text-app-muted text-left">
-                              {tr(lang, 'Messages, rappels de planning, traitements, hydratation et sauvegarde', 'Messages, planning, medication, hydration and backup reminders')}
-                            </span>
-                            {!('Notification' in window) && (
-                              <span className="text-[10px] text-app-muted">{tr(lang, 'Non supporté', 'Not supported')}</span>
-                            )}
-                            {('Notification' in window) && Notification.permission === 'denied' && (
-                              <span className="text-[10px] text-red-400">{tr(lang, 'Bloqué — à autoriser dans le navigateur', 'Blocked — allow in browser settings')}</span>
-                            )}
-                          </div>
-                          <div className={`w-8 h-4 rounded-full transition-colors relative flex-shrink-0 ${notifBrowser ? 'bg-app-accent' : 'bg-app-border'}`}>
-                            <div className={`absolute top-0.5 w-3 h-3 rounded-full bg-white shadow transition-all ${notifBrowser ? 'left-[18px]' : 'left-0.5'}`} />
-                          </div>
-                        </button>
+                        <p className="px-1 text-[11px] text-app-muted">
+                          {tr(lang, 'Notifications pour les messages privés, le chat et le rappel de sauvegarde. Touche le bouton ci-dessous pour les autoriser sur cet appareil.', 'Notifications for private messages, chat and the backup reminder. Tap the button below to allow them on this device.')}
+                        </p>
+                        {('Notification' in window) && Notification.permission === 'denied' && (
+                          <p className="px-1 text-[11px] text-red-400">{tr(lang, 'Bloquées — à autoriser dans les réglages du navigateur', 'Blocked — allow them in your browser settings')}</p>
+                        )}
                         <button
                           onClick={sendTestNotification}
                           className="px-3 py-2.5 min-h-[44px] bg-app-bg/50 border border-app-border/10 hover:border-app-accent/30 transition-colors rounded-xl text-xs font-bold text-app-text text-left"
@@ -9954,79 +9688,6 @@ if (!isHavenBackup(parsed)) {
                           🔔 {tr(lang, 'Tester les notifications', 'Test notifications')}
                         </button>
                         {notifTestMsg && <p className="px-1 text-[11px] text-app-muted whitespace-pre-line">{notifTestMsg}</p>}
-                        {/* Rappel d'hydratation — opt-in séparé, lié au Jardin de l'Éco-Système */}
-                        <button
-                          onClick={() => setHydroReminderOn(o => !o)}
-                          className="flex items-center justify-between gap-3 px-3 py-2 bg-app-bg/50 border border-app-border/10 hover:border-app-accent/30 transition-colors rounded-xl"
-                        >
-                          <div className="flex flex-col items-start flex-1 min-w-0">
-                            <span className="text-xs font-bold text-app-text text-left">
-                              💧 {tr(lang, "Rappel d'hydratation (Jardin)", 'Hydration reminder (Garden)')}
-                            </span>
-                            <span className="text-[10px] text-app-muted text-left">
-                              {tr(lang, 'Un rappel pour boire, entre 8h et 22h', 'A reminder to drink water, between 8am and 10pm')}
-                            </span>
-                          </div>
-                          <div className={`w-8 h-4 rounded-full transition-colors relative flex-shrink-0 ${hydroReminderOn ? 'bg-app-accent' : 'bg-app-border'}`}>
-                            <div className={`absolute top-0.5 w-3 h-3 rounded-full bg-white shadow transition-all ${hydroReminderOn ? 'left-[18px]' : 'left-0.5'}`} />
-                          </div>
-                        </button>
-                        {hydroReminderOn && (
-                          <div className="flex items-center justify-between px-3 py-2 bg-app-bg/50 border border-app-border/10 rounded-xl">
-                            <span className="text-[10px] font-bold text-app-muted uppercase tracking-wide">
-                              {tr(lang, 'Toutes les', 'Every')}
-                            </span>
-                            <div className="flex flex-wrap justify-end gap-1">
-                              {[15, 30, 60, 120, 180, 240, 360].map(m => (
-                                <button
-                                  key={m}
-                                  onClick={() => setHydroIntervalMinutes(m)}
-                                  className={`px-2.5 py-1 rounded-lg text-[10px] font-black border transition-all ${hydroIntervalMinutes === m ? 'bg-app-accent text-white border-transparent' : 'bg-app-card border-app-border text-app-muted'}`}
-                                >
-                                  {m < 60 ? `${m}min` : `${m / 60}h`}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                        {isNativeApp() && (
-                          <>
-                            {/* Détails dans les rappels programmés (texte conservé en clair par le système) */}
-                            <button
-                              onClick={toggleNotifDetails}
-                              className="flex items-center justify-between gap-3 px-3 py-2 bg-app-bg/50 border border-app-border/10 hover:border-app-accent/30 transition-colors rounded-xl"
-                            >
-                              <div className="flex flex-col items-start flex-1 min-w-0">
-                                <span className="text-xs font-bold text-app-text text-left">
-                                  {tr(lang, 'Détails dans les rappels', 'Details in reminders')}
-                                </span>
-                                <span className="text-[10px] text-app-muted text-left">
-                                  {tr(lang, "Nom du traitement, texte du planning. Ces rappels sont programmés à l'avance : leur texte est conservé en clair par le système et visible sur l'écran verrouillé.", 'Medication name, planning text. These reminders are scheduled in advance: their text is stored in clear by the system and visible on the lock screen.')}
-                                </span>
-                              </div>
-                              <div className={`w-8 h-4 rounded-full transition-colors relative flex-shrink-0 ${notifDetails ? 'bg-app-accent' : 'bg-app-border'}`}>
-                                <div className={`absolute top-0.5 w-3 h-3 rounded-full bg-white shadow transition-all ${notifDetails ? 'left-[18px]' : 'left-0.5'}`} />
-                              </div>
-                            </button>
-                            {/* Android 12+ : sans « Alarmes et rappels », les rappels peuvent être retardés */}
-                            {notifBrowser && exactAlarmStatus !== 'granted' && exactAlarmStatus !== 'unsupported' && (
-                              <button
-                                onClick={openExactAlarmSettings}
-                                className="flex items-center justify-between gap-3 px-3 py-2 bg-amber-500/10 border border-amber-500/30 hover:border-amber-500/60 transition-colors rounded-xl text-left"
-                              >
-                                <div className="flex flex-col items-start flex-1 min-w-0">
-                                  <span className="text-xs font-bold text-app-text">
-                                    {tr(lang, 'Rappels à l\'heure exacte', 'Reminders on the exact minute')}
-                                  </span>
-                                  <span className="text-[10px] text-app-muted">
-                                    {tr(lang, "Autorise « Alarmes et rappels » pour Haven Space, sinon Android peut retarder les rappels de plusieurs minutes.", 'Allow "Alarms & reminders" for Haven Space, otherwise Android may delay reminders by several minutes.')}
-                                  </span>
-                                </div>
-                                <ChevronRight className="w-3.5 h-3.5 text-app-muted flex-shrink-0" />
-                              </button>
-                            )}
-                          </>
-                        )}
                       </div>
 
                       {/* Revoir la visite guidée */}
@@ -14954,7 +14615,7 @@ if (!isHavenBackup(parsed)) {
 
         {currentTab === 'planning' && (
           <div className="max-w-5xl mx-auto w-full animate-fade-in duration-300">
-            <PlanningPage savedAlters={savedAlters.filter(a => (a.systemId || 'main') === activeSystemId)} lang={lang} activeSystemId={activeSystemId} onRequestNotifPermission={enableBrowserNotifFromChild} dek={dek} vaultActive={!!vaultMeta} />
+            <PlanningPage savedAlters={savedAlters.filter(a => (a.systemId || 'main') === activeSystemId)} lang={lang} activeSystemId={activeSystemId} dek={dek} vaultActive={!!vaultMeta} />
           </div>
         )}
 
@@ -16572,7 +16233,7 @@ if (!isHavenBackup(parsed)) {
                         )}
                       </div>
                       <div className="space-y-1.5">
-                        <label className="text-[10px] font-bold uppercase tracking-wider text-app-muted">{tr(lang, 'Heures de rappel', 'Reminder times')}</label>
+                        <label className="text-[10px] font-bold uppercase tracking-wider text-app-muted">{tr(lang, 'Heures de prise', 'Intake times')}</label>
                         {medDraftTimes.length > 0 && (
                           <div className="flex flex-wrap gap-1.5">
                             {medDraftTimes.map((t, i) => (
@@ -18058,54 +17719,10 @@ if (!isHavenBackup(parsed)) {
                                 <RotateCcw className="w-3 h-3" />
                                 {tr(lang, 'Réinitialiser', 'Reset')}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => setEcoJardinSettingsOpen(o => !o)}
-                                className={`text-[9px] font-black uppercase tracking-wide px-2 py-1 rounded-lg border transition-all ${ecoJardinSettingsOpen ? 'bg-app-accent/15 border-app-accent/50 text-app-accent' : 'border-app-border text-app-muted'}`}
-                              >
-                                💧 {tr(lang, 'Rappel', 'Reminder')}
-                              </button>
                             </div>
-                            {ecoJardinSettingsOpen && (
-                              <div className="w-full bg-app-card border border-app-border/40 rounded-xl p-3 flex flex-col gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => setHydroReminderOn(o => !o)}
-                                  className="flex items-center justify-between"
-                                >
-                                  <span className="text-[10px] font-bold text-app-text">
-                                    {tr(lang, "Rappel d'hydratation", 'Hydration reminder')}
-                                  </span>
-                                  <div className={`w-8 h-4 rounded-full transition-colors relative ${hydroReminderOn ? 'bg-app-accent' : 'bg-app-border'}`}>
-                                    <div className={`absolute top-0.5 w-3 h-3 rounded-full bg-white shadow transition-all ${hydroReminderOn ? 'left-[18px]' : 'left-0.5'}`} />
-                                  </div>
-                                </button>
-                                {hydroReminderOn && (
-                                  <div className="flex items-center justify-between flex-wrap gap-1.5">
-                                    <span className="text-[9px] font-bold text-app-muted uppercase tracking-wide">
-                                      {tr(lang, 'Toutes les', 'Every')}
-                                    </span>
-                                    <div className="flex flex-wrap justify-end gap-1">
-                                      {[15, 30, 60, 120, 180, 240, 360].map(m => (
-                                        <button
-                                          key={m}
-                                          type="button"
-                                          onClick={() => setHydroIntervalMinutes(m)}
-                                          className={`px-2 py-0.5 rounded-lg text-[9px] font-black border transition-all ${hydroIntervalMinutes === m ? 'bg-app-accent text-white border-transparent' : 'bg-app-bg border-app-border text-app-muted'}`}
-                                        >
-                                          {m < 60 ? `${m}min` : `${m / 60}h`}
-                                        </button>
-                                      ))}
-                                    </div>
-                                  </div>
-                                )}
-                                {hydroReminderOn && !notifBrowser && (
-                                  <p className="text-[9px] text-app-muted italic">
-                                    {tr(lang, 'Active aussi les notifications navigateur dans Réglages pour recevoir le rappel.', 'Also enable browser notifications in Settings to receive the reminder.')}
-                                  </p>
-                                )}
-                              </div>
-                            )}
+                            <p className="text-[10px] text-app-muted text-center max-w-xs">
+                              {tr(lang, "Touche une graine pour l'arroser : elle pousse, et chaque arrosage compte comme un verre d'eau. Il n'y a pas de rappel : c'est toi qui viens arroser.", 'Tap a seed to water it: it grows, and each watering counts as a glass of water. There is no reminder: you come and water it yourself.')}
+                            </p>
                           </div>
                         )}
 
@@ -18895,7 +18512,7 @@ if (!isHavenBackup(parsed)) {
                       <div><strong className="text-app-text">{wheelHistory.length}</strong> {tr(lang, 'entrées de la roue des émotions', 'emotion wheel entries')}</div>
                       <div><strong className="text-app-text">{wheelOptions.length + microOptions.length}</strong> {tr(lang, 'options d\'aide au choix', 'choice helper options')}</div>
                       <div><strong className="text-app-text">{kalimbaSequences.length}</strong> {tr(lang, 'séquences de kalimba', 'kalimba sequences')}</div>
-                      <div>{tr(lang, '+ tes préférences d\'affichage et de rappels', '+ your display and reminder preferences')}</div>
+                      <div>{tr(lang, '+ tes préférences d\'affichage', '+ your display preferences')}</div>
                     </div>
                   </div>
 
