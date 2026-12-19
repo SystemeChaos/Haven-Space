@@ -13,7 +13,7 @@
 - **Systèmes parallèles** et **sous-systèmes** avec navigation dédiée
 - **Filtres par rôle** dans Mon Système pour retrouver rapidement les alters
 - **Créateur de fiche** avec prévisualisation en temps réel et sélection du système/sous-système
-- **Mapping** du système (visualisation graphique des alters)
+- **Mapping** du système (visualisation graphique des alters et de leurs relations), avec des **types de relation personnalisés** : un nom, un ton (positive, neutre ou difficile) et une couleur, classés dans la légende selon leur ton
 - **Organigramme** généré automatiquement à partir des rôles : hôte en haut, co-hôtes en dessous, puis les alters rangés par catégorie (protecteurs, persécuteurs, soignants, gardiens et gestion, ancres et médiateurs, social, alters sexuels). Un panneau « Ordre de priorité » dans la fiche décide de la catégorie d'un alter (le premier rôle de fonction compte), les rôles personnalisés peuvent avoir leur propre catégorie, un mode « Toutes » place chaque alter dans toutes ses catégories, les sous-systèmes apparaissent en blocs imbriqués, et l'ensemble s'exporte en PNG
 
 - **Qui suis-je ?** (« Identité inconnue ») : pour les alters qui arrivent au front sans savoir qui ils sont. Un court parcours de 7 questions, toutes facultatives (curseurs, pastilles, « je ne sais pas / passer »), crée une **fiche en attente** (Fiche 1, Fiche 2…) qui reste **à part de Mon Système** tant qu'on ne l'a pas rattachée au système principal, à un sous-système ou à un système parallèle. Au rattachement, les réponses sont copiées dans les notes de la nouvelle fiche, sans rien déduire (ni genre, ni rôle). Inclus dans la sauvegarde, l'import et le point de restauration
@@ -34,13 +34,12 @@
 ### 📅 Planning (Bullet Journal)
 - Planning façon Bullet Journal : vues journalière, hebdomadaire et mensuelle
 - **Matrice d'Eisenhower** pour prioriser les tâches
-- Rappels programmés par entrée (« à l'heure prévue » ou un délai au choix avant l'heure), avec notification native
 
 ### 🩺 Santé
 - Suivi des traitements, antécédents médicaux et informations d'urgence
 - **Intervenants** : professionnels de santé et d'accompagnement (rôle, téléphone avec lien d'appel direct, note)
 - **Aides et stratégies** : aides matérielles (canne, casque anti-bruit…) et stratégies d'adaptation
-- Rappels de prise de traitement (quotidiens ou ponctuels) avec notification native
+- Heures de prise de chaque traitement (régulières ou ponctuelles), pour garder sous les yeux son rythme de prise
 
 ### 🧘 Détente
 Boîte à outils anti-dissociation, accessible en un clic depuis n'importe où :
@@ -49,16 +48,12 @@ Boîte à outils anti-dissociation, accessible en un clic depuis n'importe où :
 - **Kalimba** — instrument virtuel jouable
 - **Affirmations**, **Boîte à Souvenirs**, **Boîte à Choix**
 - **Éphémère** — bulles de tailles variées qui montent à l'écran, à éclater avant qu'elles n'atteignent le haut ; chaque taille correspond à une note d'un handpan (gamme D Kurd) pour un son doux et onirique
-- **Éco-Système** — 4 paysages (Aquarium, Serre, Ciel nocturne, Jardin) avec présences et décors illustrés en aquarelle, cycle lumineux à 4 phases (aube/jour/crépuscule/nuit) suivant l'heure réelle
+- **Éco-Système** — 4 paysages (Aquarium, Serre, Ciel nocturne, Jardin) avec présences et décors illustrés en aquarelle, cycle lumineux à 4 phases (aube/jour/crépuscule/nuit) suivant l'heure réelle. Dans le Jardin, toucher une graine l'arrose : elle pousse par paliers et chaque arrosage compte comme un verre d'eau du jour (compteur remis à zéro d'un bouton). Aucun rappel : c'est toi qui viens arroser
 
 ### 🔔 Notifications
-- Notifications (opt-in, avec demande de permission) pour : nouveaux messages privés, rappels de planning, rappels de traitement, rappels d'hydratation et rappel de sauvegarde JSON (si aucun export depuis plus de 7 jours)
-- **App native Android : rappels programmés par le système.** Planning, traitements, hydratation et sauvegarde sont prévisibles à l'avance, donc programmés nativement : ils se déclenchent même app fermée depuis des jours. Ils sont recalculés automatiquement à chaque modification (planning, traitement, export, réglages)
-  - Hydratation : créneaux fixes tous les jours entre 8h et 22h
-  - Réglage « Détails dans les rappels » : un rappel programmé est conservé en clair par le système (hors coffre chiffré) et visible écran verrouillé ; par défaut, le nom du traitement et le texte du planning sont donc masqués si un coffre est activé
-  - Android 12+ : autoriser « Alarmes et rappels » pour des rappels à la minute près
-- **Web / PWA** : rappels vérifiés tant que l'app est ouverte (le navigateur ne peut pas programmer de notifications à l'avance). Les notifications passent par le service worker, seule méthode acceptée par Chrome sur Android
-- Bouton **« Tester les notifications »** dans les réglages : indique si l'interrupteur est éteint, si la permission est refusée ou si les alarmes exactes sont bloquées. Dans l'app native, il programme une notification de test (pour vérifier qu'elle sonne app fermée), liste les rappels réellement programmés côté Android et explique pourquoi une entrée de planning n'a pas de rappel
+- Notifications pour les **messages privés**, les **messages du chat** et le **rappel de sauvegarde JSON** (si aucun export depuis plus de 7 jours). Elles s'activent depuis les réglages, avec le bouton « Tester les notifications », qui demande l'autorisation puis envoie une notification de test
+- Elles arrivent quand l'app est ouverte ou récemment active : l'app ne programme plus aucun rappel à l'avance (ni planning, ni traitements, ni hydratation)
+- Sur le web, elles passent par le service worker, seule méthode acceptée par Chrome sur Android
 - Cliquer sur une notification ouvre l'app directement sur la section concernée
 
 ### 🔐 Sécurité locale
@@ -94,7 +89,7 @@ Boîte à outils anti-dissociation, accessible en un clic depuis n'importe où :
 - Choix de la **police** d'affichage
 - **Langues** : français et anglais, plus **espagnol, allemand et italien en cours de traduction (bêta)** — ce qui n'est pas encore traduit s'affiche en anglais. La langue se choisit sur la première diapositive de la visite guidée (ou dans les Paramètres) et reste mémorisée
 - **Installation** : la page À propos explique comment installer l'app sur iPhone/iPad, Android/Samsung et ordinateur
-- Export et import des données en JSON (sauvegarde locale), qui couvre l'ensemble de l'app : fiches et systèmes (planning, matrice d'Eisenhower et mapping de **chaque** système parallèle), journal, santé, portefeuille, Innerworld, cartes de communication, salons de chat, Landing Notes, souvenirs, contacts de confiance, historique de la roue des émotions, Boîte à Choix, séquences de kalimba, préférences d'affichage et de rappels. Le code PIN, les clés du coffre et le token PluralKit ne sont jamais exportés. Le fichier n'est pas chiffré : à ranger en lieu sûr
+- Export et import des données en JSON (sauvegarde locale), qui couvre l'ensemble de l'app : fiches et systèmes (planning, matrice d'Eisenhower et mapping de **chaque** système parallèle), journal, santé, portefeuille, Innerworld, cartes de communication, salons de chat, Landing Notes, souvenirs, contacts de confiance, historique de la roue des émotions, Boîte à Choix, séquences de kalimba, préférences d'affichage. Le code PIN, les clés du coffre et le token PluralKit ne sont jamais exportés. Le fichier n'est pas chiffré : à ranger en lieu sûr
   - Le récapitulatif d'export liste le contenu de la sauvegarde ; l'import propose « Écraser » ou « Fusionner » (ajoute ce qui manque sans toucher à l'existant)
   - **iPhone / iPad** : l'export passe par la feuille de partage (« Enregistrer dans Fichiers »), car Safari ignore les téléchargements classiques
   - À l'import, un aperçu compare le fichier à ton système actuel et avertit s'il contient moins de données (mauvais fichier, vieille sauvegarde) ; « Écraser » ne remplace que les sections présentes dans le fichier et conserve les autres
@@ -108,7 +103,7 @@ Boîte à outils anti-dissociation, accessible en un clic depuis n'importe où :
 - **Tailwind CSS**
 - **Vite**
 - **PWA** (installable sur mobile et desktop)
-- **Capacitor** pour l'application native Android (notifications programmées par le système)
+- **Capacitor** pour l'application native Android
 - Données stockées localement dans le navigateur (**IndexedDB**, chiffrées si le coffre est activé ; **localStorage** pour les préférences d'affichage) : aucun serveur, aucune donnée envoyée
 - Déployé sur **GitHub Pages**
 

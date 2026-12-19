@@ -12,7 +12,7 @@ import { tr, type Lang } from './i18n';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
-export type RelationType =
+export type BuiltinRelationType =
   | 'partner'
   | 'protector'
   | 'sibling'
@@ -24,6 +24,20 @@ export type RelationType =
   | 'conflict'
   | 'persecutor'
   | 'distance';
+
+/** Un type de base, ou l'identifiant d'un type personnalisé ('custom-…'). */
+export type RelationType = BuiltinRelationType | (string & {});
+
+/** Ton d'une relation : il décide du trait (plein, pointillé…) et du classement dans la légende. */
+export type RelationTone = 'positive' | 'neutral' | 'negative';
+
+export interface CustomRelationType {
+  id: string;
+  label: string;
+  tone: RelationTone;
+  /** Couleur choisie ; absente = couleur par défaut du ton. */
+  color?: string;
+}
 
 export interface MappingRelation {
   id: string;
@@ -42,16 +56,19 @@ export interface MappingNode {
 export interface MappingData {
   nodes: MappingNode[];
   relations: MappingRelation[];
+  customTypes?: CustomRelationType[];
 }
 
-export const RELATION_CONFIG: Record<RelationType, {
+export interface RelationStyle {
   label: string;
   labelEn: string;
   color: string;
   dash: string;
   width: number;
   arrow: boolean;
-}> = {
+}
+
+export const RELATION_CONFIG: Record<BuiltinRelationType, RelationStyle> = {
   partner:      { label: 'Partenaires / Mariés',  labelEn: 'Partners / Married',    color: '#F472B6', dash: 'none', width: 3,   arrow: false },
   protector:    { label: 'Protecteur / Protégé',  labelEn: 'Protector / Protected', color: '#60A5FA', dash: 'none', width: 2,   arrow: true  },
   sibling:      { label: 'Frère / Sœur',           labelEn: 'Siblings',              color: '#34D399', dash: 'none', width: 2,   arrow: false },
@@ -63,6 +80,30 @@ export const RELATION_CONFIG: Record<RelationType, {
   conflict:     { label: 'Conflit',                labelEn: 'Conflict',              color: '#F87171', dash: '4 2', width: 2.5, arrow: false },
   persecutor:   { label: 'Persécuteur',            labelEn: 'Persecutor',            color: '#DC2626', dash: '4 2', width: 3,   arrow: true  },
   distance:     { label: 'Distance / Évitement',   labelEn: 'Distance / Avoidance',  color: '#9CA3AF', dash: '2 4', width: 1,   arrow: false },
+};
+
+export const TONE_STYLE: Record<RelationTone, { color: string; dash: string; width: number }> = {
+  positive: { color: '#2DD4BF', dash: 'none', width: 2 },
+  neutral:  { color: '#94A3B8', dash: '3 3',  width: 1.5 },
+  negative: { color: '#FB7185', dash: '4 2',  width: 2 },
+};
+
+/** Style d'une relation, qu'elle soit de base ou personnalisée (un type supprimé retombe sur un trait neutre). */
+export function getRelationConfig(type: RelationType, customTypes: CustomRelationType[] = []): RelationStyle {
+  const builtin = (RELATION_CONFIG as Record<string, RelationStyle>)[type];
+  if (builtin) return builtin;
+  const custom = customTypes.find(c => c.id === type);
+  if (custom) {
+    const tone = TONE_STYLE[custom.tone] ?? TONE_STYLE.neutral;
+    return { label: custom.label, labelEn: custom.label, color: custom.color || tone.color, dash: tone.dash, width: tone.width, arrow: false };
+  }
+  return { label: 'Autre relation', labelEn: 'Other relation', color: '#9CA3AF', dash: '3 3', width: 1.5, arrow: false };
+}
+
+const BUILTIN_BY_TONE: Record<RelationTone, BuiltinRelationType[]> = {
+  positive: ['partner', 'protector', 'sibling', 'parent', 'friend', 'caretaker'],
+  neutral: ['indifference'],
+  negative: ['tension', 'conflict', 'persecutor', 'distance'],
 };
 
 const STORAGE_KEY = 'heaven_space_mapping';
@@ -138,6 +179,8 @@ export default function MappingPage({ savedAlters, lang, activeSystemId = 'main'
   // types de relation masqués sur le graphe (filtre d'affichage uniquement)
   const [hiddenTypes, setHiddenTypes] = useState<RelationType[]>([]);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  // type personnalisé en cours de création/modification (null = éditeur fermé)
+  const [typeDraft, setTypeDraft] = useState<{ id?: string; label: string; tone: RelationTone; color: string } | null>(null);
   // alters cochés dans la section « pas encore de lien » du panneau
   const [pendingTargets, setPendingTargets] = useState<string[]>([]);
   // distingue un simple clic d'un drag sur une pastille
@@ -183,6 +226,7 @@ export default function MappingPage({ savedAlters, lang, activeSystemId = 'main'
         }));
       const validIds = new Set(savedAlters.map(a => a.id));
       const updated = {
+        ...prev,
         nodes: [...prev.nodes.filter(n => validIds.has(n.id)), ...newNodes],
         relations: prev.relations.filter(r => validIds.has(r.sourceId) && validIds.has(r.targetId)),
       };
@@ -353,6 +397,7 @@ export default function MappingPage({ savedAlters, lang, activeSystemId = 'main'
 
   const resetRelForm = () => {
     setShowAddRelation(false);
+    setTypeDraft(null);
     setEditingRelId(null);
     setNewRel({ sourceId: '', targetIds: [], type: 'friend', label: '' });
     setSourceSearch('');
@@ -408,6 +453,36 @@ export default function MappingPage({ savedAlters, lang, activeSystemId = 'main'
     resetRelForm();
   };
 
+  // Création / modification d'un type personnalisé (stocké dans le mapping du système en cours)
+  const saveCustomType = () => {
+    if (!typeDraft || !typeDraft.label.trim()) return;
+    const label = typeDraft.label.trim().slice(0, 40);
+    const color = typeDraft.color || undefined;
+    const id = typeDraft.id ?? 'custom-' + Math.random().toString(36).slice(2, 10);
+    setMapping(prev => {
+      const list = prev.customTypes ?? [];
+      const entry: CustomRelationType = { id, label, tone: typeDraft.tone, ...(color ? { color } : {}) };
+      const customTypes = list.some(c => c.id === id) ? list.map(c => c.id === id ? entry : c) : [...list, entry];
+      const updated = { ...prev, customTypes };
+      saveMapping(updated, activeSystemId, dek, vaultActive);
+      return updated;
+    });
+    setNewRel(p => ({ ...p, type: id }));
+    setTypeDraft(null);
+  };
+
+  // Suppression possible seulement si aucune relation n'utilise ce type
+  const deleteCustomType = (id: string) => {
+    if (mapping.relations.some(r => r.type === id)) return;
+    setMapping(prev => {
+      const updated = { ...prev, customTypes: (prev.customTypes ?? []).filter(c => c.id !== id) };
+      saveMapping(updated, activeSystemId, dek, vaultActive);
+      return updated;
+    });
+    setNewRel(p => (p.type === id ? { ...p, type: 'friend' } : p));
+    setTypeDraft(null);
+  };
+
   const handleDeleteRelation = (id: string) => {
     setMapping(prev => {
       const updated = { ...prev, relations: prev.relations.filter(r => r.id !== id) };
@@ -438,6 +513,9 @@ export default function MappingPage({ savedAlters, lang, activeSystemId = 'main'
         })
         .sort((a, b) => a.otherName.localeCompare(b.otherName, lang))
     : [];
+  const customTypes = mapping.customTypes ?? [];
+  const cfgOf = (type: RelationType) => getRelationConfig(type, customTypes);
+  const knownTypeIds: string[] = [...Object.keys(RELATION_CONFIG), ...customTypes.map(c => c.id)];
   const typeCounts = mapping.relations.reduce((acc, r) => { acc[r.type] = (acc[r.type] || 0) + 1; return acc; }, {} as Record<string, number>);
   // ignore le focus si l'alter a été supprimé entre-temps
   const highlightId = highlightRaw && savedAlters.some(a => a.id === highlightRaw) ? highlightRaw : null;
@@ -488,9 +566,10 @@ export default function MappingPage({ savedAlters, lang, activeSystemId = 'main'
             <X className="w-3 h-3" />
           </button>
         )}
-        {(Object.entries(RELATION_CONFIG) as [RelationType, typeof RELATION_CONFIG[RelationType]][])
-          .filter(([type]) => (typeCounts[type] || 0) > 0)
-          .map(([type, cfg]) => {
+        {[...knownTypeIds, ...Object.keys(typeCounts).filter(t => !knownTypeIds.includes(t))]
+          .filter(type => (typeCounts[type] || 0) > 0)
+          .map(type => {
+            const cfg = cfgOf(type);
             const hidden = hiddenTypes.includes(type);
             return (
               <button
@@ -541,7 +620,7 @@ export default function MappingPage({ savedAlters, lang, activeSystemId = 'main'
           style={{ touchAction: 'none', cursor: panning.current ? 'grabbing' : 'default' }}
         >
           <defs>
-            {(Object.entries(RELATION_CONFIG) as [RelationType, typeof RELATION_CONFIG[RelationType]][]).map(([type, cfg]) =>
+            {(Object.entries(RELATION_CONFIG) as [RelationType, RelationStyle][]).map(([type, cfg]) =>
               cfg.arrow ? (
                 <marker key={type} id={`arrow-${type}`} markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
                   <path d="M0,0 L0,6 L8,3 z" fill={cfg.color} opacity="0.85" />
@@ -559,7 +638,7 @@ export default function MappingPage({ savedAlters, lang, activeSystemId = 'main'
             if (hiddenTypes.includes(rel.type)) return null;
             const touches = !!highlightId && (rel.sourceId === highlightId || rel.targetId === highlightId);
             const dim = !!highlightId && !touches;
-            const cfg = RELATION_CONFIG[rel.type];
+            const cfg = cfgOf(rel.type);
             const dx = target.x - source.x;
             const dy = target.y - source.y;
             const dist = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -648,8 +727,8 @@ export default function MappingPage({ savedAlters, lang, activeSystemId = 'main'
         <div className="space-y-3">
           <p className="text-[10px] font-semibold uppercase tracking-widest text-app-muted/60">{t.positiveRels}</p>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
-            {(['partner', 'protector', 'sibling', 'parent', 'friend', 'caretaker'] as RelationType[]).map(type => {
-              const cfg = RELATION_CONFIG[type];
+            {[...BUILTIN_BY_TONE.positive as RelationType[], ...customTypes.filter(c => c.tone === 'positive').map(c => c.id)].map(type => {
+              const cfg = cfgOf(type);
               return (
                 <div key={type} className="flex items-center gap-2">
                   <svg width="36" height="10">
@@ -663,8 +742,8 @@ export default function MappingPage({ savedAlters, lang, activeSystemId = 'main'
           </div>
           <p className="text-[10px] font-semibold uppercase tracking-widest text-app-muted/60 mt-1">{t.neutralRels}</p>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
-            {(['indifference'] as RelationType[]).map(type => {
-              const cfg = RELATION_CONFIG[type];
+            {[...BUILTIN_BY_TONE.neutral as RelationType[], ...customTypes.filter(c => c.tone === 'neutral').map(c => c.id)].map(type => {
+              const cfg = cfgOf(type);
               return (
                 <div key={type} className="flex items-center gap-2">
                   <svg width="36" height="10">
@@ -678,8 +757,8 @@ export default function MappingPage({ savedAlters, lang, activeSystemId = 'main'
           </div>
           <p className="text-[10px] font-semibold uppercase tracking-widest text-app-muted/60 mt-1">{t.negativeRels}</p>
           <div className="flex flex-wrap gap-x-6 gap-y-2">
-            {(['tension', 'conflict', 'persecutor', 'distance'] as RelationType[]).map(type => {
-              const cfg = RELATION_CONFIG[type];
+            {[...BUILTIN_BY_TONE.negative as RelationType[], ...customTypes.filter(c => c.tone === 'negative').map(c => c.id)].map(type => {
+              const cfg = cfgOf(type);
               return (
                 <div key={type} className="flex items-center gap-2">
                   <svg width="36" height="10">
@@ -720,7 +799,7 @@ export default function MappingPage({ savedAlters, lang, activeSystemId = 'main'
                   <p className="text-xs text-app-muted py-2">{t.noRelFor}</p>
                 )}
               {focusedRels.map(({ rel, outgoing, otherName }) => {
-                const cfg = RELATION_CONFIG[rel.type];
+                const cfg = cfgOf(rel.type);
                 const arrow = cfg.arrow ? (outgoing ? '→' : '←') : '↔';
                 const confirming = confirmDeleteId === rel.id;
                 return (
@@ -924,11 +1003,114 @@ export default function MappingPage({ savedAlters, lang, activeSystemId = 'main'
 
             <div className="space-y-1">
               <label className="text-[10px] font-semibold uppercase tracking-widest text-app-muted">{t.relType}</label>
-              <select value={newRel.type} onChange={e => setNewRel(p => ({ ...p, type: e.target.value as RelationType }))} className="w-full bg-app-bg border border-app-border rounded-xl px-3 py-2.5 text-sm text-app-text focus:outline-none">
-                {(Object.entries(RELATION_CONFIG) as [RelationType, typeof RELATION_CONFIG[RelationType]][]).map(([type, cfg]) => (
+              <select
+                value={newRel.type}
+                onChange={e => {
+                  if (e.target.value === '__new__') { setTypeDraft({ label: '', tone: 'neutral', color: '' }); return; }
+                  setTypeDraft(null);
+                  setNewRel(p => ({ ...p, type: e.target.value as RelationType }));
+                }}
+                className="w-full bg-app-bg border border-app-border rounded-xl px-3 py-2.5 text-sm text-app-text focus:outline-none"
+              >
+                {(Object.entries(RELATION_CONFIG) as [RelationType, RelationStyle][]).map(([type, cfg]) => (
                   <option key={type} value={type}>{tr(lang, cfg.label, cfg.labelEn)}</option>
                 ))}
+                {customTypes.length > 0 && (
+                  <optgroup label={tr(lang, 'Mes types', 'My types')}>
+                    {customTypes.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+                  </optgroup>
+                )}
+                {!knownTypeIds.includes(newRel.type) && <option value={newRel.type}>{cfgOf(newRel.type).label}</option>}
+                <option value="__new__">{tr(lang, '+ Créer un type…', '+ Create a type…')}</option>
               </select>
+              {customTypes.some(c => c.id === newRel.type) && !typeDraft && (
+                <button
+                  type="button"
+                  onClick={() => { const c = customTypes.find(x => x.id === newRel.type)!; setTypeDraft({ id: c.id, label: c.label, tone: c.tone, color: c.color ?? '' }); }}
+                  className="text-[11px] text-app-muted hover:text-app-text underline underline-offset-2"
+                >
+                  {tr(lang, 'Modifier ce type', 'Edit this type')}
+                </button>
+              )}
+              {typeDraft && (() => {
+                const tone = TONE_STYLE[typeDraft.tone];
+                const color = typeDraft.color || tone.color;
+                const usedBy = typeDraft.id ? mapping.relations.filter(r => r.type === typeDraft.id).length : 0;
+                const tones: [RelationTone, string][] = [
+                  ['positive', tr(lang, 'Positive', 'Positive')],
+                  ['neutral', tr(lang, 'Neutre', 'Neutral')],
+                  ['negative', tr(lang, 'Négative', 'Negative')],
+                ];
+                return (
+                  <div className="rounded-xl border border-app-border bg-app-bg p-3 space-y-3 mt-2">
+                    <input
+                      type="text"
+                      value={typeDraft.label}
+                      maxLength={40}
+                      onChange={e => setTypeDraft(d => d && ({ ...d, label: e.target.value }))}
+                      placeholder={tr(lang, 'Nom de la relation (ex : Connaissance)', 'Relation name (e.g. Acquaintance)')}
+                      className="w-full bg-app-card border border-app-border rounded-xl px-3 py-2.5 text-sm text-app-text focus:outline-none placeholder:text-app-muted/40"
+                    />
+                    <div role="group" aria-label={tr(lang, 'Ton de la relation', 'Relation tone')} className="flex gap-2">
+                      {tones.map(([tn, label]) => (
+                        <button
+                          key={tn}
+                          type="button"
+                          aria-pressed={typeDraft.tone === tn}
+                          onClick={() => setTypeDraft(d => d && ({ ...d, tone: tn }))}
+                          className={`flex-1 min-h-[40px] px-2 rounded-xl border text-xs font-bold transition-all ${typeDraft.tone === tn ? 'bg-app-accent text-app-card border-transparent' : 'bg-app-card border-app-border text-app-muted'}`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="color"
+                        value={color}
+                        onChange={e => setTypeDraft(d => d && ({ ...d, color: e.target.value }))}
+                        aria-label={tr(lang, 'Couleur du trait', 'Line color')}
+                        className="w-10 h-10 rounded-lg border border-app-border bg-transparent cursor-pointer"
+                      />
+                      <svg width="40" height="10" className="flex-shrink-0">
+                        <line x1="0" y1="5" x2="40" y2="5" stroke={color} strokeWidth={tone.width} strokeDasharray={tone.dash === 'none' ? undefined : tone.dash} />
+                      </svg>
+                      {typeDraft.color && (
+                        <button type="button" onClick={() => setTypeDraft(d => d && ({ ...d, color: '' }))} className="text-[11px] text-app-muted underline underline-offset-2">
+                          {tr(lang, 'Couleur par défaut', 'Default color')}
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-app-muted">
+                      {tr(lang, 'Le ton décide du trait et du classement dans la légende (positive, neutre ou difficile).', 'The tone sets the line style and where it appears in the legend (positive, neutral or difficult).')}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={() => setTypeDraft(null)} className="flex-1 min-h-[40px] rounded-xl border border-app-border text-xs text-app-muted hover:text-app-text">
+                        {t.cancel}
+                      </button>
+                      {typeDraft.id && (
+                        <button
+                          type="button"
+                          disabled={usedBy > 0}
+                          onClick={() => deleteCustomType(typeDraft.id!)}
+                          title={usedBy > 0 ? tr(lang, `Utilisé par ${usedBy} relation(s) : modifie-les d'abord`, `Used by ${usedBy} relation(s): change them first`) : undefined}
+                          className="flex-1 min-h-[40px] rounded-xl border border-red-400/40 text-xs text-red-400 disabled:opacity-40"
+                        >
+                          {usedBy > 0 ? tr(lang, `Utilisé (${usedBy})`, `In use (${usedBy})`) : tr(lang, 'Supprimer', 'Delete')}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={!typeDraft.label.trim()}
+                        onClick={saveCustomType}
+                        className="flex-1 min-h-[40px] rounded-xl bg-app-accent text-app-card text-xs font-semibold disabled:opacity-40"
+                      >
+                        {tr(lang, 'Enregistrer le type', 'Save type')}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="space-y-1">
@@ -945,10 +1127,10 @@ export default function MappingPage({ savedAlters, lang, activeSystemId = 'main'
             {newRel.type && (
               <div className="flex items-center gap-3 px-3 py-2 rounded-xl bg-app-bg border border-app-border">
                 <svg width="40" height="10">
-                  <line x1="0" y1="5" x2="40" y2="5" stroke={RELATION_CONFIG[newRel.type].color} strokeWidth={RELATION_CONFIG[newRel.type].width} strokeDasharray={RELATION_CONFIG[newRel.type].dash === 'none' ? undefined : RELATION_CONFIG[newRel.type].dash} />
-                  {RELATION_CONFIG[newRel.type].arrow && <polygon points="32,2 40,5 32,8" fill={RELATION_CONFIG[newRel.type].color} />}
+                  <line x1="0" y1="5" x2="40" y2="5" stroke={cfgOf(newRel.type).color} strokeWidth={cfgOf(newRel.type).width} strokeDasharray={cfgOf(newRel.type).dash === 'none' ? undefined : cfgOf(newRel.type).dash} />
+                  {cfgOf(newRel.type).arrow && <polygon points="32,2 40,5 32,8" fill={cfgOf(newRel.type).color} />}
                 </svg>
-                <span className="text-xs text-app-muted">{tr(lang, RELATION_CONFIG[newRel.type].label, RELATION_CONFIG[newRel.type].labelEn)}</span>
+                <span className="text-xs text-app-muted">{tr(lang, cfgOf(newRel.type).label, cfgOf(newRel.type).labelEn)}</span>
               </div>
             )}
 

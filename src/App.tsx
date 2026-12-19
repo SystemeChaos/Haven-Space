@@ -1,4 +1,4 @@
-import MappingPage, { loadMapping, saveMapping, MappingRelation, MappingNode, MappingData, RELATION_CONFIG } from './MappingPage';
+import MappingPage, { loadMapping, saveMapping, MappingRelation, MappingNode, MappingData, getRelationConfig } from './MappingPage.tsx';
 import InnerworldPage from './InnerworldPage';
 import OrgChartPage from './OrgChartPage';
 import { compareBackup, missingSectionLabels, countSpectrumCriteria } from './importCompare';
@@ -3402,7 +3402,11 @@ if (!isHavenBackup(parsed)) {
             mergedRelations.push(r);
           }
         });
-        await saveMapping({ nodes: mergedNodes, relations: mergedRelations }, 'main', dek, !!vaultMeta);
+        const mergedTypes = [...(current.customTypes ?? [])];
+        (Array.isArray(incoming.customTypes) ? incoming.customTypes : []).forEach((c: { id: string }) => {
+          if (!mergedTypes.some(e => e.id === c.id)) mergedTypes.push(c as typeof mergedTypes[number]);
+        });
+        await saveMapping({ nodes: mergedNodes, relations: mergedRelations, ...(mergedTypes.length ? { customTypes: mergedTypes } : {}) }, 'main', dek, !!vaultMeta);
       }
 
       // 12. Portefeuille : fusion des entrées et catégories personnalisées, uniques par id
@@ -12171,7 +12175,7 @@ if (!isHavenBackup(parsed)) {
                                 const otherId = r.sourceId === editingAlterId ? r.targetId : r.sourceId;
                                 const other = savedAlters.find(a => a.id === otherId);
                                 if (!other) return null;
-                                const cfg = RELATION_CONFIG[r.type];
+                                const cfg = getRelationConfig(r.type, mappingData.customTypes);
                                 return (
                                   <span
                                     key={r.id}

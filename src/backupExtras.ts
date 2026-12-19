@@ -36,6 +36,7 @@ export async function applyStored(data: any, mode: 'replace' | 'merge', dek: Cry
     if (!map || !Array.isArray(map.nodes) || !Array.isArray(map.relations)) continue;
     if (!merge) { await saveMapping(map, id, dek, vault); continue; }
     const cur = await loadMapping(id, dek);
-    await saveMapping({ nodes: mergeList(cur.nodes, map.nodes), relations: mergeList(cur.relations, map.relations) }, id, dek, vault);
+    const customTypes = mergeList(cur.customTypes ?? [], map.customTypes);
+    await saveMapping({ nodes: mergeList(cur.nodes, map.nodes), relations: mergeList(cur.relations, map.relations), ...(customTypes.length ? { customTypes } : {}) }, id, dek, vault);
   }
 }
