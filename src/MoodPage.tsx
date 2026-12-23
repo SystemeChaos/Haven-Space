@@ -3,33 +3,10 @@ import { Trash2 } from 'lucide-react';
 import { Lang, tr } from './i18n';
 import { SavedAlter } from './types';
 import { isAlterLocked } from './journalFolders';
+import EmotionIcon from './MoodFace';
 import { EMOTIONS, QUADRANTS, Emotion, MoodEntry, Quadrant, loadMoods, saveMoods } from './moods';
 
-// Une forme par quadrant : lisible même sans la couleur.
-const SHAPES: Record<Quadrant, string> = {
-  yellow: 'M24 2l6 7 9-1-1 9 8 7-8 7 1 9-9-1-6 7-6-7-9 1 1-9-8-7 8-7-1-9 9 1z',
-  red: 'M14 4h20l10 10v20L34 44H14L4 34V14z',
-  blue: 'M24 3C34 15 43 23 43 30c0 9-8 15-19 15S5 39 5 30C5 23 14 15 24 3z',
-  green: 'M24 4a20 20 0 1 1 0 40 20 20 0 0 1 0-40z',
-  blur: 'M13 38a10 10 0 0 1-2-20 13 13 0 0 1 24-4 11 11 0 0 1 2 24z',
-};
-const BROWS: Record<string, string> = { a: 'M13 17l8 4M35 17l-8 4', s: 'M13 21l8-4M35 21l-8-4' };
 const colorOf = (q: Quadrant) => QUADRANTS.find(x => x.q === q)!.color;
-
-export function EmotionIcon({ e, size = 48 }: { e: Emotion; size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
-      <path d={SHAPES[e.q]} fill={colorOf(e.q)} />
-      <g stroke="#2d2a32" strokeWidth="2.2" strokeLinecap="round" fill="none">
-        {e.eyes === 'c'
-          ? <path d="M14 24q3-4 6 0M28 24q3-4 6 0" />
-          : [17, 31].map(x => <circle key={x} cx={x} cy="24" r={e.eyes === 'w' ? 2.6 : 1.4} fill="#2d2a32" />)}
-        {BROWS[e.eyes] && <path d={BROWS[e.eyes]} />}
-        {e.mouth === 9 ? <ellipse cx="24" cy="34" rx="3.5" ry="4" /> : <path d={`M17 ${33 - e.mouth / 2}q7 ${e.mouth * 1.6} 14 0`} />}
-      </g>
-    </svg>
-  );
-}
 
 interface Props { lang: Lang; dek: CryptoKey | null; vaultActive: boolean; savedAlters: SavedAlter[]; unlockedAlterIds: string[]; activeSystemId: string }
 
@@ -37,6 +14,7 @@ export default function MoodPage({ lang, dek, vaultActive, savedAlters, unlocked
   const [entries, setEntries] = useState<MoodEntry[] | null>(null);
   const [who, setWho] = useState('');
   const [search, setSearch] = useState('');
+  const [name, setName] = useState('');
   const [quad, setQuad] = useState<Quadrant>('yellow');
   const [picked, setPicked] = useState<Emotion | null>(null);
   const [note, setNote] = useState('');
@@ -51,10 +29,14 @@ export default function MoodPage({ lang, dek, vaultActive, savedAlters, unlocked
   }, [dek]);
 
   const alters = savedAlters.filter(a => (a.systemId || 'main') === activeSystemId && !isAlterLocked(a, unlockedAlterIds));
+  const selected = alters.find(a => a.id === who);
+  // Recherche sans tenir compte des accents ; 8 suggestions au plus, même avec des centaines d'alters.
+  const plain = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const suggestions = plain(name) ? alters.filter(a => plain(a.alterName || '').includes(plain(name))).slice(0, 8) : [];
   const label = (x: { fr: string; en: string }) => tr(lang, x.fr, x.en);
   const update = (next: MoodEntry[]) => { setEntries(next); saveMoods(next, dek, vaultActive); };
   const add = () => {
-    if (!who || !picked || !entries) return;
+    if (!selected || !picked || !entries) return;
     update([...entries, { id: crypto.randomUUID(), alterId: who, systemId: activeSystemId, at: Date.now(), emotion: picked.id, note: note.trim() || undefined }]);
     setPicked(null); setNote(''); setSearch('');
   };
@@ -72,13 +54,29 @@ export default function MoodPage({ lang, dek, vaultActive, savedAlters, unlocked
     <div className="space-y-5 text-app-text">
       <h2 className="text-2xl font-black">{tr(lang, 'Humeurs', 'Moods')}</h2>
 
-      <label className="block space-y-1">
-        <span className="font-bold">{tr(lang, 'Qui parle ?', 'Who is speaking?')}</span>
-        <select value={who} onChange={e => setWho(e.target.value)} className={field}>
-          <option value="">{tr(lang, 'Choisir un alter', 'Choose an alter')}</option>
-          {alters.map(a => <option key={a.id} value={a.id}>{a.alterName || '?'}</option>)}
-        </select>
-      </label>
+      <div className="space-y-2">
+        <p className="font-bold">{tr(lang, 'Qui parle ?', 'Who is speaking?')}</p>
+        {selected ? (
+          <button type="button" onClick={() => setWho('')} className="rounded-full border-2 border-app-muted px-4 py-2 font-bold"
+            aria-label={tr(lang, 'Changer d’alter', 'Change alter')}>
+            {selected.alterName || '?'} ✕
+          </button>
+        ) : (
+          <>
+            <input value={name} onChange={e => setName(e.target.value)} className={field}
+              placeholder={tr(lang, 'Tape un nom…', 'Type a name…')} />
+            <div className="flex flex-wrap gap-2">
+              {suggestions.map(a => (
+                <button key={a.id} type="button" onClick={() => { setWho(a.id); setName(''); }}
+                  className="rounded-full border border-app-muted px-4 py-2 text-sm font-bold">
+                  {a.alterName || '?'}
+                </button>
+              ))}
+              {plain(name) && !suggestions.length && <span className="text-sm text-app-muted">{tr(lang, 'Aucun alter trouvé', 'No alter found')}</span>}
+            </div>
+          </>
+        )}
+      </div>
 
       <input value={search} onChange={e => setSearch(e.target.value)} placeholder={tr(lang, 'Chercher une émotion', 'Search an emotion')} className={field} />
       <div className="flex flex-wrap gap-2">
@@ -104,9 +102,9 @@ export default function MoodPage({ lang, dek, vaultActive, savedAlters, unlocked
         <div className="space-y-2">
           <textarea value={note} onChange={e => setNote(e.target.value)} rows={3} className={field}
             placeholder={tr(lang, 'Pourquoi ? (facultatif)', 'Why? (optional)')} />
-          <button type="button" onClick={add} disabled={!who || !entries} className="w-full rounded-xl p-3 font-black disabled:opacity-50"
+          <button type="button" onClick={add} disabled={!selected || !entries} className="w-full rounded-xl p-3 font-black disabled:opacity-50"
             style={{ background: colorOf(picked.q), color: '#2d2a32' }}>
-            {who ? `${tr(lang, 'Enregistrer', 'Save')} : ${label(picked)}` : tr(lang, 'Choisis d’abord qui parle', 'Choose who is speaking first')}
+            {selected ? `${tr(lang, 'Enregistrer', 'Save')} : ${label(picked)}` : tr(lang, 'Choisis d’abord qui parle', 'Choose who is speaking first')}
           </button>
         </div>
       )}

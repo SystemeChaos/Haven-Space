@@ -5,22 +5,22 @@ export const MOODS_KEY = 'haven_moods';
 export interface MoodEntry { id: string; alterId: string; systemId: string; at: number; emotion: string; note?: string }
 
 export type Quadrant = 'yellow' | 'red' | 'blue' | 'green' | 'blur';
-/** yeux : d = points, c = fermés, w = écarquillés, a = sourcils fâchés, s = sourcils tristes */
-export interface Emotion { id: string; q: Quadrant; fr: string; en: string; mouth: number; eyes: string }
+/** face = « yeux sourcils bouche détail » (voir MoodFace.tsx) */
+export interface Emotion { id: string; q: Quadrant; fr: string; en: string; face: string }
 
-// « fr|en|bouche (-5 à 5, o = ouverte)|yeux »
+// « fr|en|visage » — l'ordre fixe les identifiants enregistrés : ajouter à la fin seulement.
 const RAW: Record<Quadrant, string> = {
-  yellow: 'Joie|Joy|5|c;Enthousiasme|Enthusiasm|5|d;Excitation|Excitement|o|w;Amusement|Amusement|4|c;Fierté|Pride|3|c;Motivation|Motivation|3|a;Curiosité|Curiosity|o|d;Inspiration|Inspiration|2|w;Émerveillement|Wonder|o|w;Confiance|Confidence|3|d;Espoir|Hope|2|d;Optimisme|Optimism|4|d',
-  red: 'Colère|Anger|-4|a;Rage|Rage|o|a;Frustration|Frustration|-2|a;Agacement|Annoyance|-1|a;Stress|Stress|-2|w;Anxiété|Anxiety|-3|s;Nervosité|Nervousness|-1|w;Peur|Fear|o|s;Panique|Panic|o|w;Jalousie|Jealousy|-3|a;Dégoût|Disgust|-4|c;Surcharge|Overwhelm|o|c',
-  blue: 'Tristesse|Sadness|-5|s;Mélancolie|Melancholy|-2|s;Solitude|Loneliness|-3|d;Vide|Emptiness|0|d;Découragement|Discouragement|-4|s;Déception|Disappointment|-3|c;Honte|Shame|-2|c;Culpabilité|Guilt|-3|s;Ennui|Boredom|0|c;Fatigue|Tiredness|-1|c;Épuisement|Exhaustion|o|c;Apathie|Apathy|0|s',
-  green: 'Calme|Calm|2|c;Sérénité|Serenity|3|c;Apaisement|Soothing|1|c;Détente|Relaxation|4|c;Soulagement|Relief|o|c;Sécurité|Safety|2|d;Confort|Comfort|3|d;Satisfaction|Satisfaction|4|d;Gratitude|Gratitude|5|c;Tendresse|Tenderness|3|s;Douceur|Gentleness|2|s;Plénitude|Fulfilment|5|d',
-  blur: 'Flou / je ne sais pas|Blurry / not sure|0|d',
+  yellow: 'Joie|Joy|arc - grin blush;Enthousiasme|Enthusiasm|star - grin -;Excitation|Excitement|wide up open spark;Amusement|Amusement|wink - tongue -;Fierté|Pride|arc up smirk -;Motivation|Motivation|dot angry grin -;Curiosité|Curiosity|side oneup o -;Inspiration|Inspiration|up - smile bulb;Émerveillement|Wonder|star up o spark;Confiance|Confidence|dot flat smirk -;Espoir|Hope|up up smile spark;Optimisme|Optimism|wink up grin -',
+  red: 'Colère|Anger|dot angry frown -;Rage|Rage|x angry yell steam;Frustration|Frustration|dot angry grit -;Agacement|Annoyance|side flat flat -;Stress|Stress|wide sad grit sweat;Anxiété|Anxiety|dot sad wavy sweat;Nervosité|Nervousness|side up grit -;Peur|Fear|wide sad o -;Panique|Panic|wide up yell sweat;Jalousie|Jealousy|side angry wavy -;Dégoût|Disgust|x flat tongue -;Surcharge|Overwhelm|spiral sad wavy steam',
+  blue: 'Tristesse|Sadness|dot sad frown tear;Mélancolie|Melancholy|down sad smile -;Solitude|Loneliness|side sad small -;Vide|Emptiness|hollow - flat -;Découragement|Discouragement|down sad frown -;Déception|Disappointment|dot flat frown -;Honte|Shame|down flat small blush;Culpabilité|Guilt|side sad grit blush;Ennui|Boredom|half - flat -;Fatigue|Tiredness|half flat o zzz;Épuisement|Exhaustion|shut sad open zzz;Apathie|Apathy|shut flat flat -',
+  green: 'Calme|Calm|shut - smile -;Sérénité|Serenity|arc - small -;Apaisement|Soothing|shut up smile leaf;Détente|Relaxation|shut - tongue -;Soulagement|Relief|arc up o puff;Sécurité|Safety|dot - smile shield;Confort|Comfort|shut - grin blush;Satisfaction|Satisfaction|arc - grin -;Gratitude|Gratitude|arc up smile heart;Tendresse|Tenderness|heart - smile blush;Douceur|Gentleness|dot up small heart;Plénitude|Fulfilment|star - smile blush',
+  blur: 'Flou / je ne sais pas|Blurry / not sure|spiral - wavy question',
 };
 
 export const EMOTIONS: Emotion[] = (Object.keys(RAW) as Quadrant[]).flatMap(q =>
   RAW[q].split(';').map((line, i) => {
-    const [fr, en, mouth, eyes] = line.split('|');
-    return { id: `${q}-${i}`, q, fr, en, mouth: mouth === 'o' ? 9 : Number(mouth), eyes };
+    const [fr, en, face] = line.split('|');
+    return { id: `${q}-${i}`, q, fr, en, face };
   }));
 
 export const QUADRANTS: { q: Quadrant; color: string; fr: string; en: string }[] = [
