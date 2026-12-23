@@ -12,7 +12,7 @@ interface Props { lang: Lang; dek: CryptoKey | null; vaultActive: boolean; saved
 
 export default function MoodPage({ lang, dek, vaultActive, savedAlters, unlockedAlterIds, activeSystemId }: Props) {
   const [entries, setEntries] = useState<MoodEntry[] | null>(null);
-  const [who, setWho] = useState('');
+  const [who, setWho] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [name, setName] = useState('');
   const [quad, setQuad] = useState<Quadrant>('yellow');
@@ -29,15 +29,18 @@ export default function MoodPage({ lang, dek, vaultActive, savedAlters, unlocked
   }, [dek]);
 
   const alters = savedAlters.filter(a => (a.systemId || 'main') === activeSystemId && !isAlterLocked(a, unlockedAlterIds));
-  const selected = alters.find(a => a.id === who);
+  const selected = alters.filter(a => who.includes(a.id));
   // Recherche sans tenir compte des accents ; 8 suggestions au plus, même avec des centaines d'alters.
   const plain = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-  const suggestions = plain(name) ? alters.filter(a => plain(a.alterName || '').includes(plain(name))).slice(0, 8) : [];
+  const suggestions = plain(name) ? alters.filter(a => !who.includes(a.id) && plain(a.alterName || '').includes(plain(name))).slice(0, 8) : [];
   const label = (x: { fr: string; en: string }) => tr(lang, x.fr, x.en);
   const update = (next: MoodEntry[]) => { setEntries(next); saveMoods(next, dek, vaultActive); };
   const add = () => {
-    if (!selected || !picked || !entries) return;
-    update([...entries, { id: crypto.randomUUID(), alterId: who, systemId: activeSystemId, at: Date.now(), emotion: picked.id, note: note.trim() || undefined }]);
+    if (!selected.length || !picked || !entries) return;
+    // Une entrée par alter : chacun garde son historique, et on peut en supprimer une sans toucher aux autres.
+    const base = { systemId: activeSystemId, at: Date.now(), emotion: picked.id, note: note.trim() || undefined };
+    update([...entries, ...selected.map(alter => ({ ...base, id: crypto.randomUUID(), alterId: alter.id }))]);
+    setWho([]);
     setPicked(null); setNote(''); setSearch('');
   };
 
@@ -56,26 +59,28 @@ export default function MoodPage({ lang, dek, vaultActive, savedAlters, unlocked
 
       <div className="space-y-2">
         <p className="font-bold">{tr(lang, 'Qui parle ?', 'Who is speaking?')}</p>
-        {selected ? (
-          <button type="button" onClick={() => setWho('')} className="rounded-full border-2 border-app-muted px-4 py-2 font-bold"
-            aria-label={tr(lang, 'Changer d’alter', 'Change alter')}>
-            {selected.alterName || '?'} ✕
-          </button>
-        ) : (
-          <>
-            <input value={name} onChange={e => setName(e.target.value)} className={field}
-              placeholder={tr(lang, 'Tape un nom…', 'Type a name…')} />
-            <div className="flex flex-wrap gap-2">
-              {suggestions.map(a => (
-                <button key={a.id} type="button" onClick={() => { setWho(a.id); setName(''); }}
-                  className="rounded-full border border-app-muted px-4 py-2 text-sm font-bold">
-                  {a.alterName || '?'}
-                </button>
-              ))}
-              {plain(name) && !suggestions.length && <span className="text-sm text-app-muted">{tr(lang, 'Aucun alter trouvé', 'No alter found')}</span>}
-            </div>
-          </>
+        {selected.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {selected.map(alter => (
+              <button key={alter.id} type="button" onClick={() => setWho(who.filter(id => id !== alter.id))}
+                className="rounded-full border-2 border-app-muted px-4 py-2 font-bold"
+                aria-label={`${tr(lang, 'Retirer', 'Remove')} ${alter.alterName || '?'}`}>
+                {alter.alterName || '?'} ✕
+              </button>
+            ))}
+          </div>
         )}
+        <input value={name} onChange={e => setName(e.target.value)} className={field}
+          placeholder={selected.length ? tr(lang, 'Ajouter un autre alter…', 'Add another alter…') : tr(lang, 'Tape un nom…', 'Type a name…')} />
+        <div className="flex flex-wrap gap-2">
+          {suggestions.map(a => (
+            <button key={a.id} type="button" onClick={() => { setWho([...who, a.id]); setName(''); }}
+              className="rounded-full border border-app-muted px-4 py-2 text-sm font-bold">
+              {a.alterName || '?'}
+            </button>
+          ))}
+          {plain(name) && !suggestions.length && <span className="text-sm text-app-muted">{tr(lang, 'Aucun alter trouvé', 'No alter found')}</span>}
+        </div>
       </div>
 
       <input value={search} onChange={e => setSearch(e.target.value)} placeholder={tr(lang, 'Chercher une émotion', 'Search an emotion')} className={field} />
@@ -102,9 +107,9 @@ export default function MoodPage({ lang, dek, vaultActive, savedAlters, unlocked
         <div className="space-y-2">
           <textarea value={note} onChange={e => setNote(e.target.value)} rows={3} className={field}
             placeholder={tr(lang, 'Pourquoi ? (facultatif)', 'Why? (optional)')} />
-          <button type="button" onClick={add} disabled={!selected || !entries} className="w-full rounded-xl p-3 font-black disabled:opacity-50"
+          <button type="button" onClick={add} disabled={!selected.length || !entries} className="w-full rounded-xl p-3 font-black disabled:opacity-50"
             style={{ background: colorOf(picked.q), color: '#2d2a32' }}>
-            {selected ? `${tr(lang, 'Enregistrer', 'Save')} : ${label(picked)}` : tr(lang, 'Choisis d’abord qui parle', 'Choose who is speaking first')}
+            {selected.length ? `${tr(lang, 'Enregistrer', 'Save')} : ${label(picked)}` : tr(lang, 'Choisis d’abord qui parle', 'Choose who is speaking first')}
           </button>
         </div>
       )}
