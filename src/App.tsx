@@ -12,6 +12,7 @@ import { reconcileRoleOrder, placeAlter, getRoleFamily, FAMILY_ORDER, FAMILY_LAB
 import { createVault, unlockWithPin, unlockWithSecurityAnswer, changePin, changeSecurityAnswer, VaultMetadata } from './cryptoEngine';
 import PlanningPage, { loadPlanning, savePlanning, loadEisenhower, saveEisenhower, PlanningEntry, EisenhowerTask } from './PlanningPage';
 import CommunicationCards from './CommunicationCards';
+import MoodPage from './MoodPage';
 import { loadCommCards } from './CommunicationCards';
 import { collectStored, applyStored, mergeList } from './backupExtras';
 import { buildJournalFolders, isAlterLocked, alterFolderKey, folderAlterId } from './journalFolders';
@@ -1524,7 +1525,7 @@ export default function App() {
   // ci-dessous : sans ce déchiffrement explicite, désactiver le code orphelinerait pour de bon
   // les données déjà chiffrées (plus aucun moyen de redonner la clé à l'app par la suite).
   const FIXED_VAULT_KEYS = ['savedAlters', 'journalEntries', 'habits', 'habitLogs', 'kalimbaSequences', 'landingNotes', 'hs-health-emergency', 'hs-health-history', 'hs-health-meds', 'hs-health-providers', 'hs-health-aids', 'hs-unknown-profiles', 'subsystems', 'customRoles', 'customTraits', 'customDisorders', 'customGenders', 'customPronouns', 'customSexualities', 'parallelSystems', 'chatMessages', 'chatSalons', 'hs-conversations', 'hs-direct-messages', 'hs-memories', 'hs-wallet-custom-categories', 'hs-wallet-entries', 'switchLogs', 'trustedContacts', 'wheelHistory', 'mainSystemName', 'spectrumTool', 'pk_token', 'hs-dm-last-seen'];
-  const DYNAMIC_VAULT_PREFIXES = ['heaven_space_mapping', 'haven_innerworld_', 'heaven_space_planning', 'heaven_space_eisenhower', 'haven_alter_'];
+  const DYNAMIC_VAULT_PREFIXES = ['heaven_space_mapping', 'haven_innerworld_', 'heaven_space_planning', 'heaven_space_eisenhower', 'haven_alter_', 'haven_moods'];
 
   const decryptVaultToPlain = async (currentDek: CryptoKey) => {
     // Le point de restauration (photo complète, potentiellement lourde) n'est pas ré-écrit en clair : on le supprime.
@@ -1688,7 +1689,7 @@ export default function App() {
   const [importPreview, setImportPreview] = useState<any | null>(null);
 
   // --- DID LocalStorage Tabs & State ---
-  const [currentTab, setCurrentTab] = useState<'home' | 'creator' | 'system' | 'chat' | 'switch' | 'mapping' | 'orgchart' | 'innerworld' | 'whoami' | 'journal' | 'messaging' | 'grounding' | 'relax' | 'health' | 'communication' | 'wallet' | 'pluralkit' | 'planning'>('home');
+  const [currentTab, setCurrentTab] = useState<'home' | 'creator' | 'system' | 'chat' | 'switch' | 'mapping' | 'orgchart' | 'innerworld' | 'whoami' | 'journal' | 'messaging' | 'grounding' | 'relax' | 'health' | 'communication' | 'wallet' | 'pluralkit' | 'planning' | 'moods'>('home');
   const [innerworldTargetAlterId, setInnerworldTargetAlterId] = useState<string | null>(null);
   // Mémorise l'onglet d'origine quand on charge une fiche dans le créateur,
   // pour que le bouton "retour" ramène là où on était plutôt qu'au dashboard.
@@ -12477,6 +12478,7 @@ if (!isHavenBackup(parsed)) {
             { value: 'chat',      label: t.menuChat,       icon: MessageSquareQuote, desc: tr(lang, 'Discussion interne', 'Internal discussion') },
             { value: 'messaging', label: t.menuMessaging,  icon: Mail,               desc: tr(lang, 'Messages directs entre alters', 'Direct messages between alters') },
             { value: 'journal',   label: t.menuJournal,    icon: Book,               desc: tr(lang, 'Journal de bord du système', 'System journal') },
+            { value: 'moods',     label: tr(lang, 'Humeurs', 'Moods'), icon: Smile, desc: tr(lang, 'L’humeur de chaque alter, au fil des jours', 'Each alter’s mood, day by day') },
             { value: 'planning',  label: t.menuPlanning,  icon: CalendarDays, desc: tr(lang, 'Planning façon Bullet Journal', 'Bullet Journal style planning') },
             { value: 'health',    label: tr(lang, 'Santé', 'Health'), icon: HeartPulse, desc: tr(lang, 'Traitements, antécédents, intervenants, urgence', 'Treatments, history, providers, emergency') },
             { value: 'communication', label: tr(lang, 'Communication', 'Communication'), icon: MessageSquare, desc: tr(lang, 'Cartes à montrer ou envoyer pour communiquer rapidement', 'Cards to show or send for quick communication') },
@@ -14614,6 +14616,12 @@ if (!isHavenBackup(parsed)) {
                 setInnerworldTargetAlterId(null);
               }}
             />
+          </div>
+        )}
+
+        {currentTab === 'moods' && (
+          <div className="max-w-3xl mx-auto w-full animate-fade-in duration-300">
+            <MoodPage lang={lang} dek={dek} vaultActive={!!vaultMeta} savedAlters={savedAlters} unlockedAlterIds={unlockedAlterIds} activeSystemId={activeSystemId} />
           </div>
         )}
 

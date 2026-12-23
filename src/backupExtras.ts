@@ -2,6 +2,7 @@
 import { loadCommCards, saveCommCards, sanitizeCommCards, mergeCommCards } from './CommunicationCards';
 import { loadPlanning, savePlanning, loadEisenhower, saveEisenhower } from './PlanningPage';
 import { loadMapping, saveMapping } from './MappingPage';
+import { loadMoods, saveMoods } from './moods';
 
 /** Fusion de listes : on ajoute ce qui manque, ce qui est déjà ici gagne. */
 export function mergeList<T>(current: T[], incoming: unknown): T[] {
@@ -17,11 +18,12 @@ export async function collectStored(systemIds: string[], dek: CryptoKey | null) 
     eisenhowerBySystem[id] = await loadEisenhower(id, dek);
     mappingBySystem[id] = await loadMapping(id, dek);
   }
-  return { commCards: await loadCommCards(dek), planningBySystem, eisenhowerBySystem, mappingBySystem };
+  return { moods: await loadMoods(dek), commCards: await loadCommCards(dek), planningBySystem, eisenhowerBySystem, mappingBySystem };
 }
 
 export async function applyStored(data: any, mode: 'replace' | 'merge', dek: CryptoKey | null, vault: boolean) {
   const merge = mode === 'merge';
+  if (Array.isArray(data.moods)) await saveMoods(merge ? mergeList(await loadMoods(dek), data.moods) : data.moods, dek, vault);
   if (data.commCards && typeof data.commCards === 'object') {
     const incoming = sanitizeCommCards(data.commCards);
     await saveCommCards(merge ? mergeCommCards(await loadCommCards(dek), incoming) : incoming, dek, vault);
