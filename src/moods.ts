@@ -2,32 +2,35 @@ import { readMaybeEncrypted, writeMaybeEncrypted } from './vaultStorage';
 
 export const MOODS_KEY = 'haven_moods';
 
-export interface MoodEntry { id: string; alterId: string; systemId: string; at: number; emotion: string; note?: string }
+export const MOOD_SYSTEM_ID = '__system__';
+/** « Flou » enregistré sans savoir qui parle */
+export const MOOD_UNKNOWN_ID = '__unknown__';
+
+export interface MoodEntry { id: string; alterId?: string; systemId: string; at: number; emotion: string; note?: string }
 
 export type Quadrant = 'yellow' | 'red' | 'blue' | 'green' | 'blur';
-/** face = « yeux sourcils bouche détail » (voir MoodFace.tsx) */
-export interface Emotion { id: string; q: Quadrant; fr: string; en: string; face: string }
+export interface Emotion { id: string; q: Quadrant; fr: string; en: string }
 
-// « fr|en|visage » — l'ordre fixe les identifiants enregistrés : ajouter à la fin seulement.
+// « fr|en » — l'ordre fixe les identifiants enregistrés : ajouter à la fin seulement.
 const RAW: Record<Quadrant, string> = {
-  yellow: 'Joie|Joy|arc - grin blush;Enthousiasme|Enthusiasm|star - grin -;Excitation|Excitement|wide up open spark;Amusement|Amusement|wink - tongue -;Fierté|Pride|arc up smirk -;Motivation|Motivation|dot angry grin -;Curiosité|Curiosity|side oneup o -;Inspiration|Inspiration|up - smile bulb;Émerveillement|Wonder|star up o spark;Confiance|Confidence|dot flat smirk -;Espoir|Hope|up up smile spark;Optimisme|Optimism|wink up grin -',
-  red: 'Colère|Anger|dot angry frown -;Rage|Rage|x angry yell steam;Frustration|Frustration|dot angry grit -;Agacement|Annoyance|side flat flat -;Stress|Stress|wide sad grit sweat;Anxiété|Anxiety|dot sad wavy sweat;Nervosité|Nervousness|side up grit -;Peur|Fear|wide sad o -;Panique|Panic|wide up yell sweat;Jalousie|Jealousy|side angry wavy -;Dégoût|Disgust|x flat frown -;Surcharge|Overwhelm|spiral sad wavy steam',
-  blue: 'Tristesse|Sadness|dot sad frown tear;Mélancolie|Melancholy|half sad frown -;Solitude|Loneliness|side sad frown -;Vide|Emptiness|hollow - flat -;Découragement|Discouragement|down sad frown -;Déception|Disappointment|dot flat frown -;Honte|Shame|down flat frown blush;Culpabilité|Guilt|side sad grit blush;Ennui|Boredom|half - flat -;Fatigue|Tiredness|half flat o zzz;Épuisement|Exhaustion|shut sad open zzz;Apathie|Apathy|shut flat flat -',
-  green: 'Calme|Calm|shut - smile -;Amour|Love|heart - grin blush;Apaisement|Soothing|shut up smile leaf;Détente|Relaxation|shut up smile -;Soulagement|Relief|arc up o puff;Sécurité|Safety|dot - smile shield;Confort|Comfort|shut - grin blush;Satisfaction|Satisfaction|arc - grin -;Gratitude|Gratitude|arc up smile heart;Tendresse|Tenderness|heart - smile blush;Douceur|Gentleness|dot up small heart;Plénitude|Fulfilment|star - smile blush',
-  blur: 'Flou / je ne sais pas|Blurry / not sure|spiral - wavy question',
+  yellow: 'Joie|Joy;Enthousiasme|Enthusiasm;Excitation|Excitement;Amusement|Amusement;Fierté|Pride;Motivation|Motivation;Curiosité|Curiosity;Inspiration|Inspiration;Émerveillement|Wonder;Confiance|Confidence;Espoir|Hope;Optimisme|Optimism',
+  red: 'Colère|Anger;Rage|Rage;Frustration|Frustration;Agacement|Annoyance;Stress|Stress;Anxiété|Anxiety;Nervosité|Nervousness;Peur|Fear;Panique|Panic;Jalousie|Jealousy;Dégoût|Disgust;Surcharge|Overwhelm',
+  blue: 'Tristesse|Sadness;Mélancolie|Melancholy;Solitude|Loneliness;Vide|Emptiness;Découragement|Discouragement;Déception|Disappointment;Honte|Shame;Culpabilité|Guilt;Ennui|Boredom;Fatigue|Tiredness;Épuisement|Exhaustion;Apathie|Apathy',
+  green: 'Calme|Calm;Amour|Love;Apaisement|Soothing;Détente|Relaxation;Soulagement|Relief;Sécurité|Safety;Confort|Comfort;Satisfaction|Satisfaction;Gratitude|Gratitude;Tendresse|Tenderness;Douceur|Gentleness;Plénitude|Fulfilment',
+  blur: 'Flou / je ne sais pas|Blurry / not sure',
 };
 
 export const EMOTIONS: Emotion[] = (Object.keys(RAW) as Quadrant[]).flatMap(q =>
   RAW[q].split(';').map((line, i) => {
-    const [fr, en, face] = line.split('|');
-    return { id: `${q}-${i}`, q, fr, en, face };
+    const [fr, en] = line.split('|');
+    return { id: `${q}-${i}`, q, fr, en };
   }));
 
 export const QUADRANTS: { q: Quadrant; color: string; fr: string; en: string }[] = [
-  { q: 'yellow', color: '#f2c14e', fr: 'Énergie haute, agréable', en: 'High energy, pleasant' },
-  { q: 'red', color: '#e5736b', fr: 'Énergie haute, désagréable', en: 'High energy, unpleasant' },
-  { q: 'blue', color: '#7fa7d9', fr: 'Énergie basse, désagréable', en: 'Low energy, unpleasant' },
-  { q: 'green', color: '#8cc3a0', fr: 'Énergie basse, agréable', en: 'Low energy, pleasant' },
+  { q: 'yellow', color: '#f2c14e', fr: '☀️ Vitalité & Joie', en: '☀️ Vitality & Joy' },
+  { q: 'red', color: '#e5736b', fr: '⚡ Tension & Colère', en: '⚡ Tension & Anger' },
+  { q: 'blue', color: '#7fa7d9', fr: '🌧️ Tristesse & Fatigue', en: '🌧️ Sadness & Tiredness' },
+  { q: 'green', color: '#8cc3a0', fr: '🌱 Calme & Sérénité', en: '🌱 Calm & Serenity' },
   { q: 'blur', color: '#b4b2b8', fr: 'Flou', en: 'Blurry' },
 ];
 

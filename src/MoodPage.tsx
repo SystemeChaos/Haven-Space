@@ -6,7 +6,7 @@ import { isAlterLocked } from './journalFolders';
 import EmotionIcon from './MoodFace';
 import MoodMonth from './MoodMonth';
 import MoodAlterPicker from './MoodAlterPicker';
-import { EMOTIONS, QUADRANTS, Emotion, MoodEntry, Quadrant, loadMoods, saveMoods } from './moods';
+import { EMOTIONS, QUADRANTS, Emotion, MoodEntry, Quadrant, loadMoods, saveMoods, MOOD_SYSTEM_ID, MOOD_UNKNOWN_ID } from './moods';
 
 const colorOf = (q: Quadrant) => QUADRANTS.find(x => x.q === q)!.color;
 
@@ -33,14 +33,22 @@ export default function MoodPage({ lang, dek, vaultActive, savedAlters, unlocked
   }, [dek]);
 
   const alters = savedAlters.filter(a => (a.systemId || 'main') === activeSystemId && !isAlterLocked(a, unlockedAlterIds));
+  const systemSelected = who.includes(MOOD_SYSTEM_ID);
   const selected = alters.filter(a => who.includes(a.id));
+  // « Flou » peut s'enregistrer sans choisir personne.
+  const canSave = systemSelected || selected.length > 0 || picked?.q === 'blur';
   const label = (x: { fr: string; en: string }) => tr(lang, x.fr, x.en);
   const update = (next: MoodEntry[]) => { setEntries(next); saveMoods(next, dek, vaultActive); };
   const add = () => {
-    if (!selected.length || !picked || !entries) return;
+    if (!canSave || !picked || !entries) return;
     // Une entrée par alter : chacun garde son historique, et on peut en supprimer une sans toucher aux autres.
     const base = { systemId: activeSystemId, at: Date.now(), emotion: picked.id, note: note.trim() || undefined };
-    update([...entries, ...selected.map(alter => ({ ...base, id: crypto.randomUUID(), alterId: alter.id }))]);
+    const newEntries = systemSelected
+      ? [{ ...base, id: crypto.randomUUID() }]
+      : selected.length
+        ? selected.map(alter => ({ ...base, id: crypto.randomUUID(), alterId: alter.id }))
+        : [{ ...base, id: crypto.randomUUID(), alterId: MOOD_UNKNOWN_ID }];
+    update([...entries, ...newEntries]);
     setWho([]);
     setMonth(new Date()); setSelectedDay(new Date().toDateString());
     setPicked(null); setNote(''); setSearch('');
@@ -50,8 +58,8 @@ export default function MoodPage({ lang, dek, vaultActive, savedAlters, unlocked
   const shown = EMOTIONS.filter(e => q ? label(e).toLowerCase().includes(q) : e.q === quad);
   const locked = new Set(savedAlters.filter(a => isAlterLocked(a, unlockedAlterIds)).map(a => a.id));
   const history = (entries || [])
-    .filter(e => e.systemId === activeSystemId && !locked.has(e.alterId))
-    .filter(e => !filter.length || filter.includes(e.alterId))
+    .filter(e => e.systemId === activeSystemId && (!e.alterId || !locked.has(e.alterId)))
+    .filter(e => !filter.length || (filter.includes(MOOD_SYSTEM_ID) ? !e.alterId : !!e.alterId && filter.includes(e.alterId)))
     .sort((a, b) => b.at - a.at);
   const day = (t: number) => new Date(t).toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const dayEntries = history.filter(h => new Date(h.at).toDateString() === selectedDay);
@@ -63,7 +71,7 @@ export default function MoodPage({ lang, dek, vaultActive, savedAlters, unlocked
 
       <div className="space-y-2">
         <p className="font-bold">{tr(lang, 'Qui parle ?', 'Who is speaking?')}</p>
-        <MoodAlterPicker lang={lang} alters={alters} value={who} onChange={setWho}
+        <MoodAlterPicker lang={lang} alters={alters} value={who} onChange={setWho} showSystem
           placeholder={selected.length ? tr(lang, 'Ajouter un autre alter…', 'Add another alter…') : tr(lang, 'Tape un nom…', 'Type a name…')} />
       </div>
 
@@ -91,15 +99,15 @@ export default function MoodPage({ lang, dek, vaultActive, savedAlters, unlocked
         <div className="space-y-2">
           <textarea value={note} onChange={e => setNote(e.target.value)} rows={3} className={field}
             placeholder={tr(lang, 'Pourquoi ? (facultatif)', 'Why? (optional)')} />
-          <button type="button" onClick={add} disabled={!selected.length || !entries} className="w-full rounded-xl p-3 font-black disabled:opacity-50"
+          <button type="button" onClick={add} disabled={!canSave || !entries} className="w-full rounded-xl p-3 font-black disabled:opacity-50"
             style={{ background: colorOf(picked.q), color: '#2d2a32' }}>
-            {selected.length ? `${tr(lang, 'Enregistrer', 'Save')} : ${label(picked)}` : tr(lang, 'Choisis d’abord qui parle', 'Choose who is speaking first')}
+            {canSave ? `${tr(lang, 'Enregistrer', 'Save')} : ${label(picked)}` : tr(lang, 'Choisis d’abord qui parle', 'Choose who is speaking first')}
           </button>
         </div>
       )}
 
       <div className="space-y-2">
-        <MoodAlterPicker lang={lang} alters={alters} value={filter} onChange={setFilter}
+        <MoodAlterPicker lang={lang} alters={alters} value={filter} onChange={setFilter} showSystem
           placeholder={tr(lang, 'Filtrer par alter (vide = tous)', 'Filter by alter (empty = all)')} />
         <MoodMonth lang={lang} entries={history} month={month} onMonth={setMonth} day={selectedDay} onDay={setSelectedDay} />
         {!dayEntries.length && <p className="text-center text-sm text-app-muted">{tr(lang, 'Aucune humeur ce jour-là.', 'No mood on that day.')}</p>}
@@ -111,9 +119,9 @@ export default function MoodPage({ lang, dek, vaultActive, savedAlters, unlocked
               {(i === 0 || day(dayEntries[i - 1].at) !== day(h.at)) && <h3 className="mt-4 mb-2 font-black">{day(h.at)}</h3>}
               {e && (
                 <div className="flex items-start gap-3 rounded-xl border border-app-muted p-3">
-                  <EmotionIcon e={e} size={36} />
+                  <EmotionIcon e={e} size={52} />
                   <div className="flex-1 min-w-0">
-                    <p className="font-bold">{alter ? alter.alterName || '?' : tr(lang, 'Alter supprimé', 'Deleted alter')} : {label(e)}</p>
+                    <p className="font-bold">{!h.alterId ? tr(lang, 'Système', 'System') : h.alterId === MOOD_UNKNOWN_ID ? tr(lang, 'Non précisé', 'Unspecified') : alter ? alter.alterName || '?' : tr(lang, 'Alter supprimé', 'Deleted alter')} : {label(e)}</p>
                     <p className="text-xs text-app-muted">{new Date(h.at).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' })}</p>
                     {h.note && <p className="text-sm whitespace-pre-wrap break-words">{h.note}</p>}
                   </div>
