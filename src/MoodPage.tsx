@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 import { Lang, tr } from './i18n';
 import { SavedAlter } from './types';
 import { isAlterLocked } from './journalFolders';
@@ -23,6 +23,7 @@ export default function MoodPage({ lang, dek, vaultActive, savedAlters, unlocked
   const [picked, setPicked] = useState<Emotion | null>(null);
   const [note, setNote] = useState('');
   const [toDelete, setToDelete] = useState('');
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
 
   useEffect(() => {
     loadMoods(dek).then(list => {
@@ -52,6 +53,12 @@ export default function MoodPage({ lang, dek, vaultActive, savedAlters, unlocked
     setWho([]);
     setMonth(new Date()); setSelectedDay(new Date().toDateString());
     setPicked(null); setNote(''); setSearch('');
+  };
+
+  const saveNote = () => {
+    if (!editing || !entries) return;
+    update(entries.map(x => x.id === editing.id ? { ...x, note: editing.text.trim() || undefined } : x));
+    setEditing(null);
   };
 
   const q = search.trim().toLowerCase();
@@ -123,8 +130,25 @@ export default function MoodPage({ lang, dek, vaultActive, savedAlters, unlocked
                   <div className="flex-1 min-w-0">
                     <p className="font-bold">{!h.alterId ? tr(lang, 'Système', 'System') : h.alterId === MOOD_UNKNOWN_ID ? tr(lang, 'Non précisé', 'Unspecified') : alter ? alter.alterName || '?' : tr(lang, 'Alter supprimé', 'Deleted alter')} : {label(e)}</p>
                     <p className="text-xs text-app-muted">{new Date(h.at).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' })}</p>
-                    {h.note && <p className="text-sm whitespace-pre-wrap break-words">{h.note}</p>}
+                    {editing?.id === h.id ? (
+                      <div className="mt-2 space-y-2">
+                        <textarea autoFocus rows={3} className={field} value={editing.text}
+                          aria-label={tr(lang, 'Note', 'Note')} onChange={ev => setEditing({ id: h.id, text: ev.target.value })} />
+                        <div className="flex gap-2">
+                          <button type="button" onClick={saveNote} className="rounded-full border-2 border-app-muted px-4 py-2 text-sm font-bold">
+                            {tr(lang, 'Enregistrer', 'Save')}
+                          </button>
+                          <button type="button" onClick={() => setEditing(null)} className="px-4 py-2 text-sm font-bold">
+                            {tr(lang, 'Annuler', 'Cancel')}
+                          </button>
+                        </div>
+                      </div>
+                    ) : h.note && <p className="text-sm whitespace-pre-wrap break-words">{h.note}</p>}
                   </div>
+                  <button type="button" aria-label={tr(lang, 'Modifier la note', 'Edit note')} className="p-2"
+                    onClick={() => setEditing({ id: h.id, text: h.note || '' })}>
+                    <Pencil size={16} />
+                  </button>
                   <button type="button" aria-label={tr(lang, 'Supprimer', 'Delete')} className="p-2 text-sm font-bold"
                     onClick={() => toDelete === h.id ? update(entries!.filter(x => x.id !== h.id)) : setToDelete(h.id)}>
                     {toDelete === h.id ? tr(lang, 'Confirmer ?', 'Confirm?') : <Trash2 size={16} />}
