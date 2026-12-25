@@ -17,7 +17,7 @@ const RAW: Record<Quadrant, string> = {
   red: 'Colère|Anger;Rage|Rage;Frustration|Frustration;Agacement|Annoyance;Stress|Stress;Anxiété|Anxiety;Nervosité|Nervousness;Peur|Fear;Panique|Panic;Jalousie|Jealousy;Dégoût|Disgust;Surcharge|Overwhelm',
   blue: 'Tristesse|Sadness;Mélancolie|Melancholy;Solitude|Loneliness;Vide|Emptiness;Découragement|Discouragement;Déception|Disappointment;Honte|Shame;Culpabilité|Guilt;Ennui|Boredom;Fatigue|Tiredness;Épuisement|Exhaustion;Apathie|Apathy',
   green: 'Calme|Calm;Amour|Love;Apaisement|Soothing;Détente|Relaxation;Soulagement|Relief;Sécurité|Safety;Confort|Comfort;Satisfaction|Satisfaction;Gratitude|Gratitude;Tendresse|Tenderness;Douceur|Gentleness;Plénitude|Fulfilment',
-  blur: 'Flou / je ne sais pas|Blurry / not sure',
+  blur: 'Flou|Blurry;Je ne sais pas|I don’t know;Perdu|Lost;Confus|Confused;Indécis|Undecided;Hésitant|Hesitant;Songeur|Pensive;Distrait|Distracted;Neutre|Neutral;Déboussolé|Disoriented;Bloqué|Stuck;Vague|Hazy',
 };
 
 export const EMOTIONS: Emotion[] = (Object.keys(RAW) as Quadrant[]).flatMap(q =>
@@ -31,7 +31,7 @@ export const QUADRANTS: { q: Quadrant; color: string; fr: string; en: string }[]
   { q: 'red', color: '#e5736b', fr: '⚡ Tension & Colère', en: '⚡ Tension & Anger' },
   { q: 'blue', color: '#7fa7d9', fr: '🌧️ Tristesse & Fatigue', en: '🌧️ Sadness & Tiredness' },
   { q: 'green', color: '#8cc3a0', fr: '🌱 Calme & Sérénité', en: '🌱 Calm & Serenity' },
-  { q: 'blur', color: '#b4b2b8', fr: 'Flou', en: 'Blurry' },
+  { q: 'blur', color: '#b4b2b8', fr: '☁️ Flou & Incertain', en: '☁️ Blurry & Unsure' },
 ];
 
 export const loadMoods = async (dek: CryptoKey | null): Promise<MoodEntry[]> => {

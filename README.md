@@ -31,6 +31,13 @@
 - Lightbox intégrée pour visualiser les images
 - **Notes par alter** : une note peut être liée à un ou plusieurs alters (auto-suggestion sous le titre) ; le journal est classé en dossiers — un par alter, plus « Commun » pour les notes générales. La recherche trouve aussi une note par le nom de son alter
 
+### 🎭 Humeurs
+- Chaque alter note son humeur du jour ou du moment, **sans avoir à déclarer un switch**, avec une note facultative « Pourquoi ? »
+- **60 émotions illustrées** en cinq familles : ☀️ Vitalité & Joie, ⚡ Tension & Colère, 🌧️ Tristesse & Fatigue, 🌱 Calme & Sérénité, ☁️ Flou & Incertain, avec une recherche
+- « Qui parle ? » avec recherche et auto-suggestion : un alter, plusieurs à la fois, ou le **système entier**. Les émotions de la famille Flou peuvent s'enregistrer sans préciser qui
+- **Vue par mois** : un pixel par jour, en dégradé quand plusieurs émotions se croisent, filtrable par alter ; un clic sur un jour affiche son détail
+- L'historique est conservé (rien ne s'efface tout seul), chiffré avec le coffre et inclus dans la sauvegarde JSON. Un alter verrouillé n'y apparaît pas
+
 ### 📅 Planning (Bullet Journal)
 - Planning façon Bullet Journal : vues journalière, hebdomadaire et mensuelle
 - **Matrice d'Eisenhower** pour prioriser les tâches
@@ -89,7 +96,7 @@ Boîte à outils anti-dissociation, accessible en un clic depuis n'importe où :
 - Choix de la **police** d'affichage
 - **Langues** : français et anglais, plus **espagnol, allemand et italien en cours de traduction (bêta)** — ce qui n'est pas encore traduit s'affiche en anglais. La langue se choisit sur la première diapositive de la visite guidée (ou dans les Paramètres) et reste mémorisée
 - **Installation** : la page À propos explique comment installer l'app sur iPhone/iPad, Android/Samsung et ordinateur
-- Export et import des données en JSON (sauvegarde locale), qui couvre l'ensemble de l'app : fiches et systèmes (planning, matrice d'Eisenhower et mapping de **chaque** système parallèle), journal, santé, portefeuille, Innerworld, cartes de communication, salons de chat, Landing Notes, souvenirs, contacts de confiance, historique de la roue des émotions, Boîte à Choix, séquences de kalimba, préférences d'affichage. Le code PIN, les clés du coffre et le token PluralKit ne sont jamais exportés. Le fichier n'est pas chiffré : à ranger en lieu sûr
+- Export et import des données en JSON (sauvegarde locale), qui couvre l'ensemble de l'app : fiches et systèmes (planning, matrice d'Eisenhower et mapping de **chaque** système parallèle), journal, santé, portefeuille, Innerworld, cartes de communication, salons de chat, Landing Notes, souvenirs, contacts de confiance, historique de la roue des émotions, Humeurs, Boîte à Choix, séquences de kalimba, préférences d'affichage. Le code PIN, les clés du coffre et le token PluralKit ne sont jamais exportés. Le fichier n'est pas chiffré : à ranger en lieu sûr
   - Le récapitulatif d'export liste le contenu de la sauvegarde ; l'import propose « Écraser » ou « Fusionner » (ajoute ce qui manque sans toucher à l'existant)
   - **iPhone / iPad** : l'export passe par la feuille de partage (« Enregistrer dans Fichiers »), car Safari ignore les téléchargements classiques
   - À l'import, un aperçu compare le fichier à ton système actuel et avertit s'il contient moins de données (mauvais fichier, vieille sauvegarde) ; « Écraser » ne remplace que les sections présentes dans le fichier et conserve les autres
